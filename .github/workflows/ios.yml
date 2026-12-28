@@ -38,6 +38,9 @@ jobs:
         timeout-minutes: 6
         shell: bash
         run: xcodebuild test-without-building -scheme Riff -destination "platform=iOS Simulator,id=$id" -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath Tests.xcresult | tee test.log
+      - name: Export UI screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path Tests.xcresult --output-path Screens
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -46,6 +49,7 @@ jobs:
           path: |
             Riff-Simulator.zip
             login.png
+            Screens/
             build.log
             test.log
             Tests.xcresult

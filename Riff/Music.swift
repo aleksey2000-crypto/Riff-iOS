@@ -31,6 +31,16 @@ enum Vault {
 @MainActor final class Music: ObservableObject {
     @Published var signedIn = false
     @Published var error: String?
+    @Published var history:[Song] = []
+    @Published var mixes:[CollectionRow] = []
+    @Published var downloads:[Song] = []
+    @Published var demo = false
+    @Published var rate: Float = 1
+    @Published var sleepUntil: Date?
+    @Published var shuffle = false
+    @Published var repeatOne = false
+    @Published var pending = Set<String>()
+    var accountID:String { (credentials["user"] as? Object)?["id"] as? String ?? "" }
     @Published var wave:[Song] = []
     @Published var chart:[Song] = []
     @Published var likes:[Song] = []
@@ -54,6 +64,14 @@ enum Vault {
     private var failure: NSKeyValueObservation?
 
     init() {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-previewLibrary") {
+            demo = true
+            signedIn = true
+            seedPreview()
+            return
+        }
+        #endif
         installCommands()
         signedIn = credentials["access_token"] != nil
         timer = player.addPeriodicTimeObserver(forInterval:CMTime(seconds:0.25,preferredTimescale:600),queue:.main) { [weak self] time in
@@ -62,6 +80,10 @@ enum Vault {
                 if time.seconds.isFinite { self.position = time.seconds }
                 if let value = self.player.currentItem?.duration.seconds, value.isFinite { self.duration = value }
                 self.playing = self.player.timeControlStatus != .paused
+                if let end = self.sleepUntil, end <= Date() {
+                    self.player.pause()
+                    self.sleepUntil = nil
+                }
                 self.publishPlayback()
             }
         }
@@ -106,7 +128,7 @@ enum Vault {
         }
     }
 
-    func request(_ path:String, _ params:[String:String] = [:], body:[String:String]? = nil, auth:Bool = true) async throws -> Object {
+    func request(_ path:String, _ params:[String:String] = [:], body:Object? = nil, auth:Bool = true) async throws -> Object {
         let start = epoch
         if auth && (credentials["expires_at"] as? Double ?? 0) < Date().timeIntervalSince1970 + 60 {
             if refresh == nil {
@@ -131,7 +153,7 @@ enum Vault {
         if let body {
             req.httpMethod = "POST"
             req.setValue("application/json",forHTTPHeaderField:"Content-Type")
-            req.httpBody = try JSONEncoder().encode(body)
+            req.httpBody = try JSONSerialization.data(withJSONObject:body)
         }
         let (data,response) = try await URLSession.shared.data(for:req)
         try Task.checkCancellation()
@@ -143,7 +165,10 @@ enum Vault {
                 status == 401 ? "Проверь код или войди заново" : "Ошибка сервера (\(status))"
             throw NSError(domain:"Riff",code:status,userInfo:[NSLocalizedDescriptionKey:message])
         }
-        guard let value = try JSONSerialization.jsonObject(with:data) as? Object else { throw URLError(.cannotParseResponse) }
+        if path == "/r-links" { return ["code":String(decoding:data,as:UTF8.self)] }
+        let decoded = try JSONSerialization.jsonObject(with:data)
+        if let rows = decoded as? [Object] { return ["rows":rows] }
+        guard let value = decoded as? Object else { throw URLError(.cannotParseResponse) }
         return value
     }
     func accept(_ value:Object) throws {
@@ -172,6 +197,7 @@ enum Vault {
         queue = Queue()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+        history = []; mixes = []; downloads = []; pending.removeAll(); sleepUntil = nil
         wave = []; chart = []; likes = []; lists = []; results = []; lines = []; plain = ""
         signedIn = false
     }
@@ -180,11 +206,13 @@ enum Vault {
         return (data["tracks"] as? [Object] ?? []).compactMap(Song.init)
     }
     func load() async {
-        for route in ["favorites","wave","chart","playlists"] {
+        if demo { return }
+        restoreDownloads()
+        await readCollections()
+        for route in ["wave","chart","playlists"] {
             guard signedIn && !Task.isCancelled else { return }
             do {
                 switch route {
-                case "favorites": likes = try await songs(route)
                 case "wave": wave = try await songs(route)
                 case "chart": chart = try await songs(route)
                 default:
@@ -200,6 +228,7 @@ enum Vault {
     }
     func search(_ text:String) async {
         let query = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        if demo { results = chart.filter { ($0.artist + $0.title).localizedCaseInsensitiveContains(query) }; return }
         guard query.count >= 2 else { results = []; return }
         do {
             try await Task.sleep(nanoseconds:200_000_000)
@@ -207,9 +236,14 @@ enum Vault {
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
     func move(_ by:Int) {
+        if shuffle && by == 1 && queue.tracks.count > 1 {
+            play(queue.tracks,(queue.index + Int.random(in:1..<queue.tracks.count)) % queue.tracks.count)
+            return
+        }
         if queue.move(by) { play(queue.tracks,queue.index) }
     }
     func toggle() {
+        if demo { playing.toggle(); return }
         if player.currentItem == nil || player.currentItem?.status == .failed { play(queue.tracks,queue.index) }
         else if playing { player.pause(); playing = false }
         else {
@@ -217,7 +251,12 @@ enum Vault {
             player.play(); playing = true
         }
     }
-    func seek(_ value:Double) { player.seek(to:CMTime(seconds:value,preferredTimescale:600)) }
+    func speed(_ value:Float) {
+        rate = value
+        player.defaultRate = value
+        if playing { player.rate = value }
+    }
+    func seek(_ value:Double) { if demo { position = value; return }; player.seek(to:CMTime(seconds:value,preferredTimescale:600)) }
     func play(_ tracks:[Song],_ index:Int) {
         guard tracks.indices.contains(index) else { return }
         playback?.cancel()
@@ -227,11 +266,17 @@ enum Vault {
         let song = tracks[index]
         queue = Queue(tracks:tracks,index:index)
         position = 0; duration = song.duration; lines = []; plain = "Загрузка…"; playing = false
+        history = [song] + history.filter { $0.id != song.id }.prefix(79)
+        if demo {
+            position = 46
+            lines = Lyric.parse("[00:00]Город ещё не проснулся\n[00:24]Свет на мокром стекле\n[00:42]Я запомню эту минуту\n[00:52]И оставлю её тебе")
+            return
+        }
         playback = Task {
             do {
-                let data = try await request(api+"engine/api/stream-info",song.parameters)
-                guard let path = data["streamUrl"] as? String,
-                      let url = URL(string:path,relativeTo:origin)?.absoluteURL, url.scheme == "https" else { throw URLError(.badURL) }
+                let url = try await playbackURL(song)
+                try Task.checkCancellation()
+
                 let audio = AVAudioSession.sharedInstance()
                 try audio.setCategory(.playback)
                 try audio.setActive(true)
@@ -240,7 +285,7 @@ enum Vault {
                     Task { @MainActor in
                         guard let self, let item, self.player.currentItem === item else { return }
                         self.playing = false
-                        self.move(1)
+                        if self.repeatOne { self.seek(0); self.player.play() } else { self.move(1) }
                     }
                 }
                 failure = item.observe(\.status,options:[.new]) { [weak self] item,_ in
@@ -249,6 +294,7 @@ enum Vault {
                     }
                 }
                 player.replaceCurrentItem(with:item)
+                player.defaultRate = rate
                 player.play()
                 let response = try? await request(api+"engine/api/lyrics",song.parameters)
                 guard !Task.isCancelled else { return }

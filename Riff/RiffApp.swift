@@ -3,6 +3,7 @@ import AVFoundation
 
 @main struct RiffApp: App {
     @StateObject private var model = Music()
+    @AppStorage("accent") var accent = 0
     var body: some Scene {
         WindowGroup {
             Group {
@@ -10,7 +11,7 @@ import AVFoundation
             }
             .environmentObject(model)
             .preferredColorScheme(.dark)
-            .tint(.mint)
+            .tint(accent == 1 ? .purple : accent == 2 ? .orange : .mint)
             .alert("Riff", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
                 Button("Закрыть") { model.error = nil }
             } message: { Text(model.error ?? "") }
@@ -48,7 +49,7 @@ struct Art: View {
         AsyncImage(url:URL(string:song.art)) { image in
             image.resizable().scaledToFill()
         } placeholder: {
-            Color.indigo.opacity(0.35).overlay(Image(systemName:"music.note"))
+            LinearGradient(colors:[Color(hue:Double(song.title.utf8.reduce(0){$0+Int($1)}%360)/360,saturation:0.75,brightness:0.92),.indigo,.black],startPoint:.topLeading,endPoint:.bottomTrailing).overlay(Image(systemName:"waveform").font(.title2))
         }.aspectRatio(1,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:12))
     }
 }
@@ -69,57 +70,230 @@ struct Rows: View {
                     Spacer()
                     if music.queue.current?.id == song.id { Image(systemName:"waveform") }
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).contextMenu {
+                Button("В очередь",systemImage:"text.badge.plus") { music.queue.tracks.append(song) }
+                Button(music.likes.contains{$0.cloudKey == song.cloudKey} ? "Убрать из любимых":"В любимые") { Task { await music.changeFavorite(song) } }
+                Button(music.downloads.contains{$0.cloudKey == song.cloudKey} ? "Удалить загрузку":"Скачать") { Task { await music.download(song) } }.disabled(music.demo)
+            }
+        }
+    }
+}
+
+struct Home: View {
+    @EnvironmentObject var music:Music
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:20) {
+                    HStack {
+                        Image(systemName:"waveform").foregroundStyle(.mint)
+                        Text("Riff").font(.largeTitle.bold())
+                        Spacer()
+                        NavigationLink { CollectionScreen(name:"История",tracks:music.history) } label: { Image(systemName:"clock.arrow.circlepath").font(.title2) }
+                    }
+                    Button { music.play(music.wave,0) } label: {
+                        ZStack(alignment:.bottomLeading) {
+                            LinearGradient(colors:[Color(red:0.07,green:0.18,blue:0.25),.indigo,Color(red:0.14,green:0.08,blue:0.31)],startPoint:.topLeading,endPoint:.bottomTrailing)
+                            Canvas { c,size in
+                                for n in 0..<57 {
+                                    let x = Double(n)/56
+                                    let h = (0.18 + 0.82 * sin(.pi*x)) * (24 + 19*cos(x*15)+10*sin(x*45))
+                                    let rect = CGRect(x:x*size.width,y:74-h,width:3,height:2*h)
+                                    c.fill(Path(roundedRect:rect,cornerRadius:2),with:.color(.mint.opacity(0.45+0.5*x)))
+                                }
+                            }
+                            HStack {
+                                VStack(alignment:.leading) {
+                                    Text("Моя волна").font(.system(size:29,weight:.black))
+                                    Text("Для тебя").font(.subheadline).opacity(0.75)
+                                }
+                                Spacer()
+                                Image(systemName:"play.circle.fill").font(.system(size:54))
+                            }.padding(18)
+                        }.frame(height:208).clipShape(RoundedRectangle(cornerRadius:26))
+                    }.buttonStyle(.plain).disabled(music.wave.isEmpty)
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:12) {
+                            NavigationLink { CollectionScreen(name:"Любимые треки",tracks:music.likes) } label: {
+                                Tile(name:"Любимые треки",symbol:"heart.fill",color:.purple)
+                            }
+                            ForEach(music.mixes) { mix in
+                                NavigationLink { CollectionScreen(name:mix.name,tracks:mix.songs) } label: {
+                                    Tile(name:mix.name,symbol:"waveform",color:mix.id == music.mixes.first?.id ? .teal : .orange)
+                                }
+                            }
+                        }
+                    }.buttonStyle(.plain)
+                    if !music.history.isEmpty {
+                        Text("Недавно слушали").font(.title2.bold())
+                        ScrollView(.horizontal,showsIndicators:false) {
+                            HStack(spacing:14) {
+                                ForEach(music.history.indices,id:\.self) { i in
+                                    let song = music.history[i]
+                                    Button { music.play(music.history,i) } label: {
+                                        VStack(alignment:.leading) {
+                                            Art(song:song).frame(width:108,height:108)
+                                            Text(song.title).font(.subheadline.bold())
+                                            Text(song.artist).foregroundStyle(.secondary).font(.caption)
+                                        }.lineLimit(1).frame(width:108,alignment:.leading)
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    NavigationLink { CollectionScreen(name:"Чарт дня",tracks:music.chart) } label: {
+                        HStack { Text("Чарт дня").font(.title2.bold()); Spacer(); Image(systemName:"chevron.right") }
+                    }.buttonStyle(.plain)
+                    Rows(songs:music.chart)
+                }.padding(.horizontal,18)
+            }.refreshable { await music.load() }
+        }
+    }
+}
+
+struct Tile: View {
+    let name,symbol:String
+    let color:Color
+    var body:some View {
+        VStack(alignment:.leading) {
+            Image(systemName:symbol).font(.title2)
+            Spacer()
+            Text(name).font(.subheadline.bold()).lineLimit(1)
+        }.padding(13).frame(width:146,height:92,alignment:.leading)
+            .background(LinearGradient(colors:[color,color.opacity(0.38)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:18))
+    }
+}
+
+struct CollectionScreen:View {
+    @EnvironmentObject var music:Music
+    let name:String
+    let tracks:[Song]
+    @State private var filter = ""
+    var body:some View {
+        let rows = tracks.filter { filter.isEmpty || ($0.title+" "+$0.artist).localizedCaseInsensitiveContains(filter) }
+        List {
+            Button("Слушать всё",systemImage:"play.fill") { music.play(rows,0) }.disabled(rows.isEmpty)
+            Rows(songs:rows)
+        }.navigationTitle(name).searchable(text:$filter,prompt:"Поиск в списке")
+    }
+}
+
+struct Shelf:View {
+    @EnvironmentObject var music:Music
+    var body:some View {
+        NavigationStack {
+            List {
+                NavigationLink { CollectionScreen(name:"Любимые треки",tracks:music.likes) } label: {
+                    Label("Любимые треки · \(music.likes.count)",systemImage:"heart.fill")
+                }
+                NavigationLink { CollectionScreen(name:"Скачанные",tracks:music.downloads) } label: {
+                    Label("Скачанные · \(music.downloads.count)",systemImage:"arrow.down.circle.fill")
+                }
+                NavigationLink { ImportScreen() } label: { Label("Импорт музыки",systemImage:"square.and.arrow.down") }
+                Section("Плейлисты") {
+                    ForEach(music.lists,id:\.id) { item in NavigationLink(item.name) { Playlist(item:item) } }
+                    ForEach(music.mixes) { item in NavigationLink(item.name) { CollectionScreen(name:item.name,tracks:item.songs) } }
+                }
+                Section("Исполнители") {
+                    ForEach(Array(Set(music.likes.map(\.artist))).sorted(),id:\.self) { artist in
+                        NavigationLink(artist) { CollectionScreen(name:artist,tracks:music.likes.filter{$0.artist == artist}) }
+                    }
+                }
+            }.navigationTitle("Медиатека").refreshable { await music.load() }
+        }
+    }
+}
+
+struct ImportScreen:View {
+    @EnvironmentObject var music:Music
+    @Environment(\.dismiss) var dismiss
+    @State private var url = ""
+    @State private var name = ""
+    @State private var tracks:[Song] = []
+    @State private var busy = false
+    var body:some View {
+        Form {
+            Section("Плейлист по ссылке") {
+                TextField("YouTube Music, Spotify, Яндекс Музыка",text:$url).autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
+                Button("Загрузить список") {
+                    Task {
+                        busy = true
+                        defer { busy = false }
+                        do {
+                            guard let address = URL(string:url),address.scheme == "https",let host = address.host?.lowercased() else { throw URLError(.badURL) }
+                            let routes = ["music.youtube.com":"playlist","www.youtube.com":"playlist","youtube.com":"playlist","open.spotify.com":"spotify","music.yandex.ru":"yandex","music.yandex.kz":"yandex","music.apple.com":"apple"]
+                            guard let route = routes[host] else { throw URLError(.unsupportedURL) }
+                            let data = try await music.request("/api/riff/tv/engine/api/"+route+"-import",["url":url])
+                            let list = data["playlist"] as? Object ?? data
+                            tracks = (list["tracks"] as? [Object] ?? []).compactMap(Song.init)
+                            name = list["name"] as? String ?? "Мой плейлист"
+                            if tracks.isEmpty { throw URLError(.cannotParseResponse) }
+                        } catch { music.error = error.localizedDescription }
+                    }
+                }.disabled(url.isEmpty || busy || music.demo)
+            }
+            if !music.likes.isEmpty {
+                Button("Создать из любимых") { tracks = music.likes; name = "Мой плейлист" }
+            }
+            if !tracks.isEmpty {
+                TextField("Название",text:$name)
+                Button("Сохранить · \(tracks.count)") {
+                    Task {
+                        busy = true
+                        defer { busy = false }
+                        do { try await music.savePlaylist(name,songs:tracks); dismiss() }
+                        catch { music.error = error.localizedDescription }
+                    }
+                }.disabled(busy || name.isEmpty || music.demo)
+                ForEach(tracks.indices,id:\.self) { i in Text(tracks[i].title) }
+                    .onDelete { tracks.remove(atOffsets:$0) }
+            }
+        }.navigationTitle("Импорт музыки")
+    }
+}
+
+struct Profile:View {
+    @EnvironmentObject var music:Music
+    @AppStorage("accent") var tint = 0
+    var body:some View {
+        NavigationStack {
+            Form {
+                Section("Моя музыка") {
+                    LabeledContent("Любимые",value:String(music.likes.count))
+                    LabeledContent("Скачанные",value:String(music.downloads.count))
+                }
+                Section("Настройки") {
+                    Picker("Акцент",selection:$tint) { Text("Мята").tag(0); Text("Сирень").tag(1); Text("Закат").tag(2) }
+                    Picker("Скорость",selection:Binding(get:{music.rate},set:music.speed)) {
+                        ForEach([Float(0.75),1,1.25,1.5,2],id:\.self) { n in Text("\(n,specifier:"%.2f")×").tag(n) }
+                    }
+                    Toggle("Перемешать",isOn:$music.shuffle)
+                    Toggle("Повтор трека",isOn:$music.repeatOne)
+                    Menu(music.sleepUntil == nil ? "Таймер сна" : "Таймер включён") {
+                        ForEach([15,30,60],id:\.self) { mins in Button("\(mins) мин") { music.sleepUntil = Date().addingTimeInterval(Double(mins*60)) } }
+                        Button("Отменить") { music.sleepUntil = nil }
+                    }
+                }
+                Link("Поддержка",destination:URL(string:"https://t.me/Rifflrc_bot")!)
+                Button("Выйти",role:.destructive) { music.logout() }
+            }.navigationTitle("Профиль")
         }
     }
 }
 
 struct Library: View {
-    @EnvironmentObject var music: Music
+    @EnvironmentObject var music:Music
     @State private var query = ""
     @State private var full = false
-    var body: some View {
+    var body:some View {
         TabView {
+            Home().tabItem { Label("Главная",systemImage:"house.fill") }
+            Shelf().tabItem { Label("Медиатека",systemImage:"books.vertical") }
             NavigationStack {
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:16) {
-                        Button { music.play(music.wave,0) } label: {
-                            HStack {
-                                VStack(alignment:.leading) {
-                                    Image(systemName:"waveform").font(.largeTitle)
-                                    Text("Моя волна").font(.largeTitle.bold())
-                                    Text("Для тебя").foregroundStyle(.white.opacity(0.75))
-                                }
-                                Spacer()
-                                Image(systemName:"play.circle.fill").font(.system(size:60))
-                            }.padding(24).foregroundStyle(.white).background(LinearGradient(colors:[.indigo,.purple],startPoint:.bottomLeading,endPoint:.topTrailing),in:RoundedRectangle(cornerRadius:26))
-                        }.disabled(music.wave.isEmpty)
-                        Text("Чарты треков").font(.title2.bold())
-                        Rows(songs:music.chart)
-                    }.padding()
-                }.navigationTitle("Riff").refreshable { await music.load() }
-            }.tabItem { Label("Главная",systemImage:"house.fill") }
-            NavigationStack {
-                List {
-                    Section("Плейлисты") {
-                        ForEach(music.lists,id:\.id) { item in
-                            NavigationLink(item.name) { Playlist(item:item) }
-                        }
-                    }
-                    Section("Любимые · \(music.likes.count)") { Rows(songs:music.likes) }
-                }.navigationTitle("Медиатека").refreshable { await music.load() }
-            }.tabItem { Label("Медиатека",systemImage:"books.vertical") }
-            NavigationStack {
-                List { Rows(songs:music.results) }.navigationTitle("Поиск")
-                    .searchable(text:$query,prompt:"Трек или исполнитель")
-                    .task(id:query) { await music.search(query) }
+                List { Rows(songs:query.isEmpty ? music.history : music.results) }.navigationTitle("Поиск")
+                    .searchable(text:$query,prompt:"Трек или исполнитель").task(id:query) { await music.search(query) }
             }.tabItem { Label("Поиск",systemImage:"magnifyingglass") }
-            NavigationStack {
-                List {
-                    Link("Поддержка",destination:URL(string:"https://t.me/Rifflrc_bot")!)
-                    Button("Выйти",role:.destructive) { music.logout() }
-                }.navigationTitle("Профиль")
-            }.tabItem { Label("Профиль",systemImage:"person.circle") }
+            Profile().tabItem { Label("Профиль",systemImage:"person.circle") }
         }.task { await music.load() }
         .safeAreaInset(edge:.bottom) {
             if let song = music.queue.current {
@@ -130,14 +304,13 @@ struct Library: View {
                             VStack(alignment:.leading) { Text(song.title).bold(); Text(song.artist).font(.caption) }.lineLimit(1)
                             Spacer()
                         }
-                    }.buttonStyle(.plain)
+                    }.accessibilityIdentifier("openPlayer").buttonStyle(.plain)
                     Controls()
                 }.padding(12).background(.thinMaterial)
             }
         }.sheet(isPresented:$full) { Player() }
     }
 }
-
 struct Playlist: View {
     @EnvironmentObject var music: Music
     let item: Mix
@@ -164,17 +337,27 @@ struct Controls: View {
 struct Player: View {
     @EnvironmentObject var music: Music
     @State private var mode = 0
+    @State private var link:URL?
     var body: some View {
         VStack(spacing:20) {
             Picker("Плеер",selection:$mode) {
                 Text("Трек").tag(0); Text("Текст").tag(1); Text("Очередь").tag(2)
             }.pickerStyle(.segmented)
             if let song = music.queue.current {
-                if mode == 0 { Spacer(); Art(song:song); Spacer() }
+                if mode == 0 { Spacer(); Art(song:song).gesture(DragGesture().onEnded { swipe in
+                    if abs(swipe.translation.width) > 55 { music.move(swipe.translation.width < 0 ? 1 : -1) }
+                }); Spacer() }
                 else if mode == 2 { List { Rows(songs:music.queue.tracks) } }
                 else { Lyrics() }
                 Text(song.title).font(.title.bold()).lineLimit(2)
                 Text(song.artist).foregroundStyle(.secondary)
+                HStack(spacing:26) {
+                    Button { Task { await music.changeFavorite(song) } } label: { Image(systemName: music.likes.contains{$0.cloudKey == song.cloudKey} ? "heart.fill" : "heart") }.accessibilityIdentifier("favorite")
+                    Button { music.shuffle.toggle() } label: { Image(systemName:"shuffle").opacity(music.shuffle ? 1:0.45) }
+                    if let link { ShareLink(item:link) } else {
+                        Button { Task { do { link = try await music.share([song],title:song.title) } catch { music.error = error.localizedDescription } } } label: { Image(systemName:"link") }.disabled(music.demo)
+                    }
+                }.onChange(of:song.id) { _,_ in link = nil }
                 Slider(value:Binding(get:{music.position},set:{music.seek($0)}),in:0...max(1,music.duration))
                 Controls()
             }

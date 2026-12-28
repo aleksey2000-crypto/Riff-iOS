@@ -1,6 +1,6 @@
 import Foundation
 
-struct Song: Identifiable, Equatable {
+struct Song: Identifiable, Equatable, Codable {
     let id, title, artist, art, uri, platform: String
     let duration: Double
     init?(_ row: [String: Any]) {
@@ -16,7 +16,8 @@ struct Song: Identifiable, Equatable {
         art = string("artwork","thumbnail","cover")
         uri = string("uri","url","id")
         id = string("id","uri","url")
-        duration = Double(string("duration")) ?? 0
+        let seconds = Double(string("duration")) ?? 0
+        duration = seconds.isFinite && seconds > 0 && seconds < 86400 ? seconds : 0
         let src = string("platform","source")
         platform = src.isEmpty ? "ytmusic" : src
         guard !title.isEmpty, !id.isEmpty else { return nil }

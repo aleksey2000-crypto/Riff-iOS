@@ -31,10 +31,19 @@ targets:
       - target: Riff
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: xyz.rifflrc.music.tests
+  Navigation:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Navigation]
+    dependencies:
+      - target: Riff
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: xyz.rifflrc.music.navigation
+      TEST_TARGET_NAME: Riff
 schemes:
   Riff:
     build:
       targets:
         Riff: all
     test:
-      targets: [RiffTests]
+      targets: [RiffTests, Navigation]
