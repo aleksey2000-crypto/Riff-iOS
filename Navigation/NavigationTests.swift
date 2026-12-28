@@ -42,5 +42,8 @@ final class NavigationTests:XCTestCase {
         capture("Queue")
         app.buttons["queue1"].tap()
         XCTAssertTrue(app.buttons["queue1"].exists)
+        app.buttons["История"].tap()
+        XCTAssertTrue(app.buttons["Далее · 8"].waitForExistence(timeout:10))
+        capture("History")
     }
 }

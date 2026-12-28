@@ -49,21 +49,9 @@ jobs:
           app=build/Build/Products/Debug-iphonesimulator/Riff.app
           xcrun simctl install "$id" "$app"
           xcrun simctl launch "$id" xyz.rifflrc.music
-          sleep 8
+          sleep 14
           xcrun simctl io "$id" screenshot login.png
-          xcrun simctl launch --terminate-running-process "$id" xyz.rifflrc.music -previewLibrary
-          sleep 8
-          xcrun simctl io "$id" screenshot home.png
-          for screen in library search profile player lyrics queue; do
-            xcrun simctl launch --terminate-running-process "$id" xyz.rifflrc.music -previewLibrary "-$screen"
-            sleep 8
-            xcrun simctl io "$id" screenshot "$screen.png"
-          done
           ditto -c -k --keepParent "$app" Riff-Simulator.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: iPhone-Screens
-          path: "*.png"
       - name: XCTest
         timeout-minutes: 15
         shell: bash

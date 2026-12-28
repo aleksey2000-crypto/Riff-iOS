@@ -252,8 +252,7 @@ struct SettingsScreen:View {
             }
             if matches("Хранилище офлайн скачанные") {
                 NavigationLink { CollectionScreen(name:"Скачанные",tracks:music.downloads) } label: {
-                    Label("Хранилище",systemImage:"internaldrive")
-                    Spacer();Text(String(music.downloads.count))
+                    HStack { Label("Хранилище",systemImage:"internaldrive"); Spacer(); Text(String(music.downloads.count)).foregroundStyle(.secondary) }
                 }
             }
             if matches("Поддержка Telegram о приложении") {
@@ -365,7 +364,7 @@ struct QueueEditor:View {
                         HStack {
                             Art(song:song).frame(width:40,height:40)
                             VStack(alignment:.leading) {
-                                Text(song.title).bold().foregroundStyle(i == music.queue.index ? Color.white : Color.white)
+                                Text(song.title).bold().foregroundStyle(i == music.queue.index ? Color.like : Color.white)
                                 Text(song.artist).font(.caption).foregroundStyle(.secondary)
                             }.lineLimit(1)
                         }

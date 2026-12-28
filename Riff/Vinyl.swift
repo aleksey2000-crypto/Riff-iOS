@@ -14,8 +14,12 @@ extension Font {
 }
 struct Badge:View {
     let size:CGFloat
+    private static let logo:UIImage = {
+        if let path = Bundle.main.path(forResource:"riff_mark",ofType:"png"),let mark = UIImage(contentsOfFile:path) { return mark }
+        return UIImage(systemName:"waveform.circle.fill")!
+    }()
     var body:some View {
-        Image("riff_mark.png").resizable().scaledToFit().frame(width:size,height:size).clipShape(Circle())
+        Image(uiImage:Self.logo).resizable().scaledToFit().frame(width:size,height:size).clipShape(Circle())
     }
 }
 struct Chips:View {
