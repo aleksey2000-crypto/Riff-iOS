@@ -89,7 +89,9 @@ struct Home: View {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:20) {
                     HStack {
-                        Image("riff_mark").resizable().renderingMode(.template).scaledToFit().frame(width:40,height:40).foregroundStyle(.white)
+                        if let path = Bundle.main.path(forResource:"riff_mark",ofType:"png"),let mark = UIImage(contentsOfFile:path) {
+                            Image(uiImage:mark).resizable().scaledToFit().frame(width:40,height:40).clipShape(Circle())
+                        }
                         Text("Riff").font(.title2.bold())
                         Spacer()
                         NavigationLink { CollectionScreen(name:"История",tracks:music.history) } label: { Image(systemName:"clock.arrow.circlepath").font(.title2) }
@@ -296,15 +298,18 @@ struct Library: View {
     @State private var tab = 0
     var body:some View {
         VStack(spacing:0) {
-        TabView(selection:$tab) {
-            Home().toolbar(.hidden,for:.tabBar).tag(0)
-            Shelf().toolbar(.hidden,for:.tabBar).tag(1)
+        Group {
+            switch tab {
+            case 1: Shelf()
+            case 2:
             NavigationStack {
                 List { Rows(songs:query.isEmpty ? music.history : music.results) }.navigationTitle("Поиск")
                     .searchable(text:$query,prompt:"Трек или исполнитель").task(id:query) { await music.search(query) }
-            }.toolbar(.hidden,for:.tabBar).tag(2)
-            Profile().toolbar(.hidden,for:.tabBar).tag(3)
-        }.task {
+            }
+            case 3: Profile()
+            default: Home()
+            }
+        }.frame(maxWidth:.infinity,maxHeight:.infinity).task {
             #if DEBUG && targetEnvironment(simulator)
             if music.demo {
                 let args = ProcessInfo.processInfo.arguments
@@ -438,7 +443,7 @@ struct QueueEditor:View {
     @EnvironmentObject var music:Music
     var body:some View {
         VStack {
-            HStack { Text("В очереди · \(music.queue.tracks.count)").bold(); Spacer(); EditButton() }
+            HStack { Text("В очереди · \(music.queue.tracks.count)").bold(); Spacer(); EditButton().environment(\.locale,Locale(identifier:"ru")) }
             List {
                 ForEach(music.queue.tracks.indices,id:\.self) { i in
                     let song = music.queue.tracks[i]
