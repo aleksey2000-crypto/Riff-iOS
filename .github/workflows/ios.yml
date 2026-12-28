@@ -21,9 +21,10 @@ jobs:
           persist-credentials: false
       - name: Generate project
         run: |
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
-          xcodegen generate
+          curl -fsSL --max-time 90 --retry 2 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Select iPhone
         run: |
           set -eo pipefail
@@ -52,12 +53,11 @@ jobs:
           done
           ditto -c -k --keepParent "$app" Riff-Simulator.zip
       - name: XCTest
-        if: success() || failure()
         timeout-minutes: 6
         shell: bash
         run: xcodebuild test-without-building -scheme Riff -destination "platform=iOS Simulator,id=$id" -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath Tests.xcresult | tee test.log
       - name: Export UI screenshots
-        if: always()
+        if: always() && hashFiles('Tests.xcresult/Info.plist') != ''
         run: xcrun xcresulttool export attachments --path Tests.xcresult --output-path Screens
       - uses: actions/upload-artifact@v4
         if: always()
