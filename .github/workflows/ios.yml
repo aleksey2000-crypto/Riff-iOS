@@ -13,7 +13,7 @@ jobs:
           swiftc -frontend -parse Riff/*.swift Navigation/*.swift
           swift test
   simulator:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,11 @@ jobs:
           xcrun simctl launch --terminate-running-process "$id" xyz.rifflrc.music -previewLibrary
           sleep 3
           xcrun simctl io "$id" screenshot home.png
+          for screen in library profile player lyrics; do
+            xcrun simctl launch --terminate-running-process "$id" xyz.rifflrc.music -previewLibrary "-$screen"
+            sleep 3
+            xcrun simctl io "$id" screenshot "$screen.png"
+          done
           ditto -c -k --keepParent "$app" Riff-Simulator.zip
       - name: XCTest
         if: success() || failure()
@@ -60,8 +65,7 @@ jobs:
           retention-days: 7
           path: |
             Riff-Simulator.zip
-            login.png
-            home.png
+            *.png
             Screens/
             build.log
             test.log

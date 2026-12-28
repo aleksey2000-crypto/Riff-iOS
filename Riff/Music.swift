@@ -162,7 +162,7 @@ enum Vault {
         guard epoch == start else { throw CancellationError() }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else {
-            if status == 401 && auth && path == api + "favorites" { logout() }
+            if status == 401 && path == "/auth/v1/token" { logout() }
             let message = status == 402 ? "Нужна активная подписка Riff" :
                 status == 401 ? "Проверь код или войди заново" : "Ошибка сервера (\(status))"
             throw NSError(domain:"Riff",code:status,userInfo:[NSLocalizedDescriptionKey:message])
@@ -181,12 +181,16 @@ enum Vault {
         credentials = saved
         signedIn = true
     }
+    func verify(_ answer:Object) async throws {
+        guard let hash = answer["token_hash"] as? String else { throw URLError(.userAuthenticationRequired) }
+        let value = try await request("/auth/v1/verify",body:["token_hash":hash,"type":answer["type"] as? String ?? "magiclink"],auth:false)
+        try Task.checkCancellation()
+        try accept(value)
+    }
     func login(_ code:String) async {
         do {
             let answer = try await request("/functions/v1/redeem-telegram-code",body:["code":code],auth:false)
-            guard let hash = answer["token_hash"] as? String else { throw URLError(.userAuthenticationRequired) }
-            let value = try await request("/auth/v1/verify",body:["token_hash":hash,"type":answer["type"] as? String ?? "magiclink"],auth:false)
-            try accept(value)
+            try await verify(answer)
         } catch { self.error = error.localizedDescription }
     }
     func logout() {

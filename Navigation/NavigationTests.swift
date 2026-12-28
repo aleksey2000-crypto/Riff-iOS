@@ -23,7 +23,7 @@ final class NavigationTests:XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout:6))
         capture("Player")
         picker.buttons["Текст"].tap()
-        XCTAssertTrue(app.staticTexts["Я запомню эту минуту"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.descendants(matching:.any)["Я запомню эту минуту"].waitForExistence(timeout:5))
         capture("Lyrics")
         picker.buttons["Очередь"].tap()
         XCTAssertTrue(app.buttons["queue1"].waitForExistence(timeout:5))

@@ -21,6 +21,7 @@ import AVFoundation
 
 struct Login: View {
     @EnvironmentObject var music: Music
+    @State private var showQR = false
     @State private var code = ""
     @State private var busy = false
     var body: some View {
@@ -37,6 +38,7 @@ struct Login: View {
             } label: {
                 Text(busy ? "Проверяем…" : "Войти").frame(maxWidth:.infinity).padding(8)
             }.buttonStyle(.borderedProminent).disabled(busy || code.count != 8 || !code.allSatisfy(\.isNumber))
+            Button("Войти по QR-коду",systemImage:"qrcode") { showQR = true }.disabled(busy).sheet(isPresented:$showQR) { QRLogin() }
             Link("Открыть @Rifflrc_bot", destination:URL(string:"https://t.me/Rifflrc_bot")!)
             Spacer()
         }.padding(28).background(LinearGradient(colors:[Color.indigo.opacity(0.5),.black],startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea())
@@ -171,7 +173,7 @@ struct CollectionScreen:View {
     let tracks:[Song]
     @State private var filter = ""
     var body:some View {
-        let source = name == "Любимые треки" ? music.likes : name == "Скачанные" ? music.downloads : tracks
+        let source = name == "Любимые треки" ? music.likes : name == "Скачанные" ? music.downloads : name == "Не рекомендовать" ? music.disliked : tracks
         let rows = source.filter { filter.isEmpty || ($0.title+" "+$0.artist).localizedCaseInsensitiveContains(filter) }
         List {
             Button("Слушать всё",systemImage:"play.fill") { music.play(rows,0) }.disabled(rows.isEmpty)
@@ -295,16 +297,27 @@ struct Library: View {
     @EnvironmentObject var music:Music
     @State private var query = ""
     @State private var full = false
+    @State private var tab = 0
     var body:some View {
-        TabView {
-            Home().tabItem { Label("Главная",systemImage:"house.fill") }
-            Shelf().tabItem { Label("Медиатека",systemImage:"books.vertical") }
+        TabView(selection:$tab) {
+            Home().tabItem { Label("Главная",systemImage:"house.fill") }.tag(0)
+            Shelf().tabItem { Label("Медиатека",systemImage:"books.vertical") }.tag(1)
             NavigationStack {
                 List { Rows(songs:query.isEmpty ? music.history : music.results) }.navigationTitle("Поиск")
                     .searchable(text:$query,prompt:"Трек или исполнитель").task(id:query) { await music.search(query) }
-            }.tabItem { Label("Поиск",systemImage:"magnifyingglass") }
-            Profile().tabItem { Label("Профиль",systemImage:"person.circle") }
-        }.task { await music.load() }
+            }.tabItem { Label("Поиск",systemImage:"magnifyingglass") }.tag(2)
+            Profile().tabItem { Label("Профиль",systemImage:"person.circle") }.tag(3)
+        }.task {
+            #if DEBUG && targetEnvironment(simulator)
+            if music.demo {
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-library") { tab = 1 }
+                if args.contains("-profile") { tab = 3 }
+                full = args.contains("-player") || args.contains("-lyrics")
+            }
+            #endif
+            await music.load()
+        }
         .safeAreaInset(edge:.bottom) {
             if let song = music.queue.current {
                 HStack {
@@ -371,7 +384,11 @@ struct Player: View {
                 Slider(value:Binding(get:{music.position},set:{music.seek($0)}),in:0...max(1,music.duration))
                 Controls()
             }
-        }.padding(24).presentationDragIndicator(.visible)
+        }.padding(24).presentationDragIndicator(.visible).onAppear {
+            #if DEBUG && targetEnvironment(simulator)
+            if music.demo && ProcessInfo.processInfo.arguments.contains("-lyrics") { mode = 1 }
+            #endif
+        }
     }
 }
 
