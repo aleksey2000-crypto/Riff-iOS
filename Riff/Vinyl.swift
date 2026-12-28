@@ -7,9 +7,10 @@ extension Color {
 }
 extension Font {
     static func display(_ size:CGFloat) -> Font {
-        .custom("Unbounded-Regular",size:size).weight(.black)
+        let prefs = UserDefaults.standard
+        return .custom(prefs.bool(forKey:"interHeadings") ? "Inter-Regular":"Unbounded-Regular",size:size*(prefs.object(forKey:"fontScale") as? Double ?? 1)).weight(.black)
     }
-    static func bodyText(_ size:CGFloat) -> Font { .custom("Inter-Regular",size:size) }
+    static func bodyText(_ size:CGFloat) -> Font { .custom("Inter-Regular",size:size*(UserDefaults.standard.object(forKey:"fontScale") as? Double ?? 1)) }
 }
 struct Badge:View {
     let size:CGFloat
@@ -273,7 +274,8 @@ struct Profile:View {
         NavigationStack {
             ScrollView {
                 VStack(spacing:14) {
-                    Badge(size:82)
+                    VStack(spacing:12) {
+                    Badge(size:82).clipShape(Circle()).overlay(Circle().stroke(.white.opacity(0.22)))
                     Text("Твой Riff").font(.display(21))
                     HStack {
                         count(music.likes.count,"лайков")
@@ -283,8 +285,9 @@ struct Profile:View {
                     Button { Task { await music.load() } } label: {
                         Text("Синхронизировать").bold().frame(maxWidth:.infinity).padding(14).foregroundStyle(.black).background(Color(white:0.89),in:Capsule())
                     }.disabled(music.pending.contains("home"))
+                    }.padding(18).background(LinearGradient(colors:[Color(red:0.12,green:0.11,blue:0.16),Color.panel],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:20))
                     NavigationLink { PlaybackSettings() } label: { row("slider.horizontal.3","Звук","Скорость, таймер и воспроизведение") }
-                    NavigationLink { SettingsScreen() } label: { row("gearshape","Все настройки","Оформление, караоке, импорт") }
+                    NavigationLink { SettingsScreen() } label: { row("gearshape","Все настройки","Оформление, караоке, импорт") }.accessibilityIdentifier("settings")
                     NavigationLink { CollectionScreen(name:"Не рекомендовать",tracks:music.disliked) } label: { row("hand.thumbsdown","Не рекомендовать","Исключённые треки") }
                     NavigationLink { DevicesView() } label: { row("airplayaudio","Устройства","Управление плеером") }
                     Button { Task { await music.load(); await music.extendWave() } } label: { row("arrow.clockwise","Обновить список и миксы","Пересобрать рекомендации") }

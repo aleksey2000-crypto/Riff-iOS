@@ -3,6 +3,7 @@ import SwiftUI
 struct MyWave:View {
     @EnvironmentObject var music:Music
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("reduce") private var quiet = false
     var body:some View {
         let active = music.isWave && music.playing
         Button {
@@ -11,8 +12,8 @@ struct MyWave:View {
             else { Task { await music.extendWave(); music.play(music.wave,0,fromWave:true) } }
         } label: {
             VStack(spacing:8) {
-                TimelineView(.animation(minimumInterval:1.0/24,paused:!active || reduceMotion)) { t in
-                    let phase = active && !reduceMotion ? t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:6.8)*2*Double.pi/6.8 : 0
+                TimelineView(.animation(minimumInterval:1.0/24,paused:!active || reduceMotion || quiet)) { t in
+                    let phase = active && !reduceMotion && !quiet ? t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:6.8)*2*Double.pi/6.8 : 0
                     Canvas { context,size in
                         let step = max(4.0,size.width/76)
                         for col in 0...76 {

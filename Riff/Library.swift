@@ -104,3 +104,69 @@ extension Queue {
         return (Array(tracks.dropFirst(start).prefix(24)),index-start)
     }
 }
+
+enum PlaylistFile {
+    static func parse(_ raw:String) throws -> [Song] {
+        let text = raw.trimmingCharacters(in:.whitespacesAndNewlines.union(CharacterSet(charactersIn:"\u{feff}")))
+        var songs:[Song] = []
+        var seen = Set<String>()
+        func add(_ name:String,_ performer:String) {
+            let title = name.trimmingCharacters(in:.whitespacesAndNewlines)
+            let artist = performer.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !title.isEmpty,!artist.isEmpty,songs.count < 1000,
+                  seen.insert(artist.lowercased()+"\n"+title.lowercased()).inserted,
+                  let song = Song.imported(["title":title,"artist":artist]) else { return }
+            songs.append(song)
+        }
+        func walk(_ value:Any,depth:Int) {
+            guard depth < 32,songs.count < 1000 else { return }
+            if let list = value as? [Any] { for item in list { walk(item,depth:depth+1) };return }
+            guard let row = value as? Object else { return }
+            let title = ["trackName","title","name"].compactMap { row[$0] as? String }.first
+            let credit = ["artistName","artist","artist_name"].compactMap { row[$0] as? String }.first
+            let names = (row["artists"] as? [Any] ?? []).compactMap { ($0 as? Object)?["name"] as? String ?? $0 as? String }
+            let artist = credit ?? names.joined(separator:", ")
+            if let title,!artist.isEmpty { add(title,artist) }
+            else { for child in row.values { walk(child,depth:depth+1) } }
+        }
+        if text.hasPrefix("{") || text.hasPrefix("[") {
+            walk(try JSONSerialization.jsonObject(with:Data(text.utf8)),depth:0)
+        } else {
+            let lines = text.components(separatedBy:.newlines).filter { !$0.isEmpty }
+            let header = lines.first ?? ""
+            let separator:Character = header.filter{$0 == ";"}.count > header.filter{$0 == ","}.count ? ";" : ","
+            func cells(_ line:String) -> [String] {
+                var fields:[String] = [], quoted = false, field = ""
+                let chars = Array(line)
+                var i = 0
+                while i < chars.count {
+                    let c = chars[i]
+                    if c == "\"" {
+                        if quoted && i+1 < chars.count && chars[i+1] == "\"" { field.append(c); i += 1 }
+                        else { quoted.toggle() }
+                    } else if c == separator && !quoted { fields.append(field);field = "" }
+                    else { field.append(c) }
+                    i += 1
+                }
+                return (fields+[field]).map{$0.trimmingCharacters(in:.whitespaces)}
+            }
+            let keys = cells(header.lowercased())
+            let title = keys.firstIndex { ["title","track name","track_name","trackname","название","название трека","name"].contains($0) }
+            let artist = keys.firstIndex { ["artist","artists","artist name(s)","artist name","artist_name","artistname","исполнитель"].contains($0) }
+            if let title,let artist {
+                for line in lines.dropFirst() {
+                    let row = cells(line)
+                    if row.count > max(title,artist) { add(row[title],row[artist]) }
+                }
+            } else {
+                for line in lines {
+                    if let r = line.range(of:#"\s+[—–-]\s+"#,options:.regularExpression) {
+                        add(String(line[r.upperBound...]),String(line[..<r.lowerBound]))
+                    }
+                }
+            }
+        }
+        if songs.isEmpty { throw URLError(.cannotParseResponse) }
+        return songs
+    }
+}

@@ -63,3 +63,19 @@ extension LibraryTests {
         XCTAssertTrue(Queue().transferSlice.songs.isEmpty)
     }
 }
+
+extension LibraryTests {
+    func testCSV() throws {
+        let tracks = try PlaylistFile.parse("Track Name;Artist Name(s)\n\"A; B\";\"My \"\"Band\"\"\"")
+        XCTAssertEqual(tracks.first?.title,"A; B")
+        XCTAssertEqual(tracks.first?.artist,"My \"Band\"")
+    }
+    func testPlaylistText() throws {
+        XCTAssertEqual(try PlaylistFile.parse("Группа — Трек\nгруппа - трек").count,1)
+        XCTAssertThrowsError(try PlaylistFile.parse("broken"))
+    }
+    func testJSONPlaylist() throws {
+        let rows = try PlaylistFile.parse(#"{"items":[{"track":{"name":"Song","artists":[{"name":"Test"},"B"]}}]}"#)
+        XCTAssertEqual(rows.first?.artist,"Test, B")
+    }
+}

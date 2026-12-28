@@ -1,8 +1,11 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import AVFoundation
 
 @main struct RiffApp: App {
     @StateObject private var model = Music()
+    @AppStorage("fontScale") var scale = 1.0
+    @AppStorage("interHeadings") var inter = false
     @AppStorage("accent") var accent = 0
     var body: some Scene {
         WindowGroup {
@@ -11,7 +14,7 @@ import AVFoundation
             }
             .environmentObject(model)
             .preferredColorScheme(.dark)
-            .environment(\.font,.bodyText(15))
+            .environment(\.font,.bodyText(15)).environment(\.locale,Locale(identifier:"ru"))
             .tint(accent == 1 ? .purple : accent == 2 ? .orange : .white)
             .alert("Riff", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
                 Button("Закрыть") { model.error = nil }
@@ -26,35 +29,41 @@ struct Login: View {
     @State private var code = ""
     @State private var busy = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Spacer()
-            Image(systemName:"waveform").font(.system(size:56)).foregroundStyle(.mint)
-            Text("Riff Music").font(.system(size:44, weight:.black))
-            Text("Получи код в Telegram и введи его здесь.").foregroundStyle(.secondary)
-            TextField("8 цифр", text:$code).keyboardType(.numberPad).textContentType(.oneTimeCode)
-                .font(.title.monospacedDigit()).padding().background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius:16))
-            Button {
-                busy = true
-                Task { await music.login(code); busy = false }
-            } label: {
-                Text(busy ? "Проверяем…" : "Войти").frame(maxWidth:.infinity).padding(8)
-            }.buttonStyle(.borderedProminent).disabled(busy || code.count != 8 || !code.allSatisfy(\.isNumber))
-            Button("Войти по QR-коду",systemImage:"qrcode") { showQR = true }.disabled(busy).sheet(isPresented:$showQR) { QRLogin() }
-            Link("Открыть @Rifflrc_bot", destination:URL(string:"https://t.me/Rifflrc_bot")!)
-            Spacer()
-        }.padding(28).background(LinearGradient(colors:[Color.indigo.opacity(0.5),.black],startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea())
+        ScrollView {
+            VStack(alignment:.leading,spacing:17) {
+                Badge(size:70)
+                Text("Здравствуйте! Войдите или зарегистрируйтесь").font(.title2.bold())
+                Text("Для синхронизации телефона и компьютера нужен аккаунт Riff.").foregroundStyle(Color.muted)
+                Button { showQR = true } label: {
+                    Text("Войти по QR через Telegram").bold().frame(maxWidth:.infinity).padding(14).foregroundStyle(.black).background(.white,in:RoundedRectangle(cornerRadius:14))
+                }.sheet(isPresented:$showQR) { QRLogin() }
+                Text("Код из Telegram").bold()
+                Text("Код действует 5 минут и используется один раз.").font(.bodyText(13)).foregroundStyle(Color.muted)
+                TextField("8 цифр",text:$code).keyboardType(.numberPad).textContentType(.oneTimeCode)
+                    .font(.title2.monospacedDigit()).padding().background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+                Button {
+                    busy = true
+                    Task { await music.login(code);busy = false }
+                } label: {
+                    Text(busy ? "Проверяем…" : "Войти").frame(maxWidth:.infinity).padding(14).overlay(RoundedRectangle(cornerRadius:14).stroke(.gray))
+                }.disabled(busy || code.count != 8 || !code.allSatisfy(\.isNumber))
+                Link("Открыть Telegram-бота @Rifflrc_bot",destination:URL(string:"https://t.me/Rifflrc_bot")!).font(.bodyText(14))
+            }.padding(22).background(Color.panel,in:RoundedRectangle(cornerRadius:26)).padding(.horizontal,20).padding(.top,36)
+        }.scrollDismissesKeyboard(.interactively)
     }
 }
 
 struct Art: View {
     let song: Song
-    var radius:CGFloat = 12
+    @AppStorage("coverRadius") private var preferredRadius = 12.0
+    var radius:CGFloat? = nil
+    init(song:Song,radius:CGFloat? = nil) { self.song = song;self.radius = radius }
     var body: some View {
         AsyncImage(url:URL(string:song.art)) { image in
             image.resizable().scaledToFill()
         } placeholder: {
             LinearGradient(colors:[Color(hue:Double(song.title.utf8.reduce(0){$0+Int($1)}%360)/360,saturation:0.75,brightness:0.92),.indigo,.black],startPoint:.topLeading,endPoint:.bottomTrailing).overlay(Image(systemName:"waveform").font(.title2))
-        }.aspectRatio(1,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:radius))
+        }.aspectRatio(1,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:radius ?? preferredRadius))
     }
 }
 
@@ -68,7 +77,7 @@ struct Rows: View {
                 HStack(spacing:14) {
                     Art(song:song).frame(width:54,height:54)
                     VStack(alignment:.leading,spacing:5) {
-                        Text(song.title).font(.headline).foregroundStyle(music.queue.current?.id == song.id ? Color.mint : .white)
+                        Text(song.title).font(.headline).foregroundStyle(music.queue.current?.id == song.id ? Color.like : .white)
                         Text(song.artist).font(.subheadline).foregroundStyle(.secondary)
                     }.lineLimit(1)
                     Spacer()
@@ -111,6 +120,7 @@ struct CollectionScreen:View {
 struct ImportScreen:View {
     @EnvironmentObject var music:Music
     @Environment(\.dismiss) var dismiss
+    @State private var filePicker = false
     @State private var url = ""
     @State private var name = ""
     @State private var tracks:[Song] = []
@@ -118,8 +128,9 @@ struct ImportScreen:View {
     var body:some View {
         Form {
             Section("Плейлист по ссылке") {
-                TextField("Riff, YouTube Music, Spotify, Яндекс, Apple",text:$url).autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
-                Button("Загрузить список") {
+                Text("Spotify, Яндекс Музыка, YouTube Music и SoundCloud").font(.caption).foregroundStyle(Color.muted)
+                TextField("Вставь ссылку на плейлист",text:$url).autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
+                Button("Перенести плейлист") {
                     Task {
                         busy = true
                         defer { busy = false }
@@ -143,6 +154,29 @@ struct ImportScreen:View {
                     }
                 }.disabled(url.isEmpty || busy || music.demo)
             }
+            Button { filePicker = true } label: {
+                Label("Открыть файл",systemImage:"plus")
+                Text("CSV, JSON или текстовый список").font(.caption).foregroundStyle(Color.muted)
+            }.fileImporter(isPresented:$filePicker,allowedContentTypes:[.json,.commaSeparatedText,.plainText]) { result in
+                guard case let .success(file) = result else { return }
+                busy = true
+                Task {
+                    defer { busy = false }
+                    do {
+                        let rows = try await Task.detached {
+                            let opened = file.startAccessingSecurityScopedResource()
+                            defer { if opened { file.stopAccessingSecurityScopedResource() } }
+                            let handle = try FileHandle(forReadingFrom:file)
+                            defer { try? handle.close() }
+                            guard let bytes = try handle.read(upToCount:5_000_001),bytes.count <= 5_000_000,
+                                  let raw = String(data:bytes,encoding:.utf8) else { throw URLError(.cannotParseResponse) }
+                            return try PlaylistFile.parse(raw)
+                        }.value
+                        name = file.deletingPathExtension().lastPathComponent
+                        tracks = rows
+                    } catch { music.error = "Нужен файл UTF-8 до 5 МБ с названиями и исполнителями." }
+                }
+            }.disabled(busy)
             if !music.likes.isEmpty {
                 Button("Создать из любимых") { tracks = music.likes; name = "Мой плейлист" }
             }
@@ -168,27 +202,34 @@ struct SettingsScreen:View {
     @AppStorage("lyricsOffset") var offset = 0.0
     @AppStorage("lyricsSource") var provider = "auto"
     @AppStorage("accent") var tint = 0
+    @AppStorage("interHeadings") private var inter = false
+    @AppStorage("reduce") private var reduce = false
+    @AppStorage("coverRadius") private var radius = 12.0
+    @AppStorage("fontScale") private var scale = 1.0
+    @State private var query = ""
     var body:some View {
-        NavigationStack {
-            Form {
-                NavigationLink { DevicesView() } label: { Label("Устройства",systemImage:"airplayaudio") }
-                Section("Моя музыка") {
-                    LabeledContent("Любимые",value:String(music.likes.count))
-                    LabeledContent("Скачанные",value:String(music.downloads.count))
-                }
-                Section("Настройки") {
-                    Picker("Акцент",selection:$tint) { Text("Жемчуг").tag(0); Text("Сирень").tag(1); Text("Закат").tag(2) }
-                    Picker("Скорость",selection:Binding(get:{music.rate},set:music.speed)) {
-                        ForEach([Float(0.75),1,1.25,1.5,2],id:\.self) { n in Text("\(n,specifier:"%.2f")×").tag(n) }
-                    }
-                    Toggle("Перемешать",isOn:$music.shuffle)
-                    Toggle("Повтор трека",isOn:$music.repeatOne)
-                    Menu(music.sleepUntil == nil ? "Таймер сна" : "Таймер включён") {
-                        ForEach([15,30,60],id:\.self) { mins in Button("\(mins) мин") { music.sleepUntil = Date().addingTimeInterval(Double(mins*60)) } }
-                        Button("Отменить") { music.sleepUntil = nil }
-                    }
-                }
-                Section("Караоке") {
+        List {
+            SearchBox(value:$query,prompt:"Поиск по настройкам").listRowInsets(EdgeInsets())
+            if matches("Интерфейс шрифт скругления цвет анимации") {
+                NavigationLink {
+                    Form {
+                        Toggle("Заголовки Inter",isOn:$inter)
+                        Text("Моя волна").font(.custom(inter ? "Inter-Regular":"Unbounded-Regular",size:22*scale).bold())
+                        Text("Масштаб текста")
+                        Slider(value:$scale,in:0.85...1.2,step:0.05)
+                        Text("Скругление обложек")
+                        Slider(value:$radius,in:0...22,step:1)
+                        Toggle("Уменьшить анимации",isOn:$reduce)
+                        Picker("Акцентный цвет",selection:$tint) { Text("Жемчуг").tag(0); Text("Сирень").tag(1); Text("Закат").tag(2) }
+                    }.navigationTitle("Интерфейс")
+                } label: { Label("Интерфейс",systemImage:"square.grid.2x2") }
+            }
+            if matches("Воспроизведение звук таймер скорость") {
+                NavigationLink { PlaybackSettings() } label: { Label("Воспроизведение",systemImage:"slider.horizontal.3") }
+            }
+            if matches("Караоке источник текст сдвиг") {
+                NavigationLink {
+                    Form {
                     Picker("Источник",selection:$provider) {
                         Text("Авто").tag("auto")
                         Text("LRCLIB").tag("lrclib")
@@ -198,13 +239,29 @@ struct SettingsScreen:View {
                     Slider(value:$offset,in:-5...5,step:0.1)
                     Text("Сдвиг текста · \(offset,specifier:"%.1f") с")
                     Button("Сбросить") { offset = 0 }
+                    }.navigationTitle("Караоке")
+                } label: { Label("Караоке",systemImage:"mic") }
+            }
+            if matches("Интеграции импорт устройства") {
+                NavigationLink {
+                    List {
+                        NavigationLink("Импорт музыки") { ImportScreen() }
+                        NavigationLink("Устройства") { DevicesView() }
+                    }.navigationTitle("Интеграции")
+                } label: { Label("Интеграции",systemImage:"puzzlepiece.extension") }
+            }
+            if matches("Хранилище офлайн скачанные") {
+                NavigationLink { CollectionScreen(name:"Скачанные",tracks:music.downloads) } label: {
+                    Label("Хранилище",systemImage:"internaldrive")
+                    Spacer();Text(String(music.downloads.count))
                 }
-                NavigationLink("Импорт музыки") { ImportScreen() }
-                Link("Поддержка",destination:URL(string:"https://t.me/Rifflrc_bot")!)
-                Button("Выйти",role:.destructive) { music.logout() }
-            }.navigationTitle("Все настройки")
-        }
+            }
+            if matches("Поддержка Telegram о приложении") {
+                Link(destination:URL(string:"https://t.me/Rifflrc_bot")!) { Label("Поддержка и Telegram-бот",systemImage:"headphones") }
+            }
+        }.navigationTitle("Все настройки").navigationBarTitleDisplayMode(.inline)
     }
+    func matches(_ title:String) -> Bool { query.isEmpty || title.localizedCaseInsensitiveContains(query) }
 }
 
 struct Library: View {
@@ -308,7 +365,7 @@ struct QueueEditor:View {
                         HStack {
                             Art(song:song).frame(width:40,height:40)
                             VStack(alignment:.leading) {
-                                Text(song.title).bold().foregroundStyle(i == music.queue.index ? Color.mint : Color.white)
+                                Text(song.title).bold().foregroundStyle(i == music.queue.index ? Color.white : Color.white)
                                 Text(song.artist).font(.caption).foregroundStyle(.secondary)
                             }.lineLimit(1)
                         }

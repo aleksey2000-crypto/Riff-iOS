@@ -19,6 +19,16 @@ final class NavigationTests:XCTestCase {
             button.tap()
             XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout:15))
             capture(tab)
+            if i == 0 {
+                app.buttons["favorites"].tap()
+                XCTAssertTrue(app.buttons["Играть"].waitForExistence(timeout:10))
+                capture("Favorites")
+            }
+            if i == 2 {
+                app.buttons["settings"].tap()
+                XCTAssertTrue(app.navigationBars["Все настройки"].waitForExistence(timeout:10))
+                capture("Settings")
+            }
         }
         app.buttons["openPlayer"].tap()
         let picker = app.segmentedControls.firstMatch
