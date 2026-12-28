@@ -1,0 +1,7 @@
+build/
+*.xcodeproj/
+*.xcresult/
+.DS_Store
+*.p12
+*.mobileprovision
+*.env

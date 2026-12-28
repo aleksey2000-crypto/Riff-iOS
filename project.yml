@@ -1,0 +1,33 @@
+name: Riff
+options:
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  SWIFT_VERSION: "5.0"
+  GENERATE_INFOPLIST_FILE: YES
+  CODE_SIGNING_ALLOWED: NO
+targets:
+  Riff:
+    type: application
+    platform: iOS
+    sources: [Riff]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: xyz.rifflrc.music
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+      TARGETED_DEVICE_FAMILY: "1"
+  RiffTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Riff
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: xyz.rifflrc.music.tests
+schemes:
+  Riff:
+    build:
+      targets:
+        Riff: all
+    test:
+      targets: [RiffTests]
