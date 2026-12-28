@@ -13,6 +13,8 @@ final class NavigationTests:XCTestCase {
         }
         XCTAssertTrue(app.buttons["wave"].waitForExistence(timeout:10))
         capture("Home")
+        app.swipeUp()
+        capture("Scroll")
         for (i,tab) in ["Медиатека","Поиск","Профиль"].enumerated() {
             let button = app.buttons["tab"+String(i+1)]
             XCTAssertTrue(button.isHittable)
@@ -45,5 +47,30 @@ final class NavigationTests:XCTestCase {
         app.buttons["История"].tap()
         XCTAssertTrue(app.buttons["Далее · 8"].waitForExistence(timeout:10))
         capture("History")
+        func openPanel() -> XCUIElement {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.buttons["tab3"].waitForExistence(timeout:15))
+            app.buttons["tab3"].tap()
+            app.buttons["settings"].tap()
+            app.buttons["interface"].tap()
+            let slider = app.sliders["navOpacity"]
+            XCTAssertTrue(slider.waitForExistence(timeout:10))
+            return slider
+        }
+        let slider = openPanel()
+        capture("Panel")
+        let before = slider.value as? String
+        slider.adjust(toNormalizedSliderPosition:before == "60%" ? 1 : 0)
+        let changed = slider.value as? String
+        XCTAssertNotNil(changed)
+        XCTAssertNotEqual(before,changed)
+        capture("Changed")
+        let restored = openPanel()
+        XCTAssertEqual(restored.value as? String,changed)
+        capture("Restored")
+        app.buttons["tab0"].tap()
+        app.swipeUp()
+        capture("Transparent")
     }
 }

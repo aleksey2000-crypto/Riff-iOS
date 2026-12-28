@@ -204,17 +204,27 @@ struct SettingsScreen:View {
     @AppStorage("accent") var tint = 0
     @AppStorage("interHeadings") private var inter = false
     @AppStorage("reduce") private var reduce = false
+    @AppStorage("ui_nav_alpha") private var panelAlpha = 0.78
     @AppStorage("coverRadius") private var radius = 12.0
     @AppStorage("fontScale") private var scale = 1.0
     @State private var query = ""
     var body:some View {
         List {
             SearchBox(value:$query,prompt:"Поиск по настройкам").listRowInsets(EdgeInsets())
-            if matches("Интерфейс шрифт скругления цвет анимации") {
+            if matches("Интерфейс шрифт скругления цвет анимации непрозрачность панели") {
                 NavigationLink {
                     Form {
                         Toggle("Заголовки Inter",isOn:$inter)
                         Text("Моя волна").font(.custom(inter ? "Inter-Regular":"Unbounded-Regular",size:22*scale).bold())
+                        HStack {
+                            Text("Непрозрачность панели")
+                            Spacer()
+                            Text("\(Int((panelAlpha * 100).rounded()))%").monospacedDigit()
+                        }
+                        Slider(value:$panelAlpha,in:0.60...0.96,step:0.01)
+                            .accessibilityLabel("Непрозрачность панели")
+                            .accessibilityValue("\(Int((panelAlpha * 100).rounded()))%")
+                            .accessibilityIdentifier("navOpacity")
                         Text("Масштаб текста")
                         Slider(value:$scale,in:0.85...1.2,step:0.05)
                         Text("Скругление обложек")
@@ -222,7 +232,7 @@ struct SettingsScreen:View {
                         Toggle("Уменьшить анимации",isOn:$reduce)
                         Picker("Акцентный цвет",selection:$tint) { Text("Жемчуг").tag(0); Text("Сирень").tag(1); Text("Закат").tag(2) }
                     }.navigationTitle("Интерфейс")
-                } label: { Label("Интерфейс",systemImage:"square.grid.2x2") }
+                } label: { Label("Интерфейс",systemImage:"square.grid.2x2") }.accessibilityIdentifier("interface")
             }
             if matches("Воспроизведение звук таймер скорость") {
                 NavigationLink { PlaybackSettings() } label: { Label("Воспроизведение",systemImage:"slider.horizontal.3") }
@@ -263,14 +273,18 @@ struct SettingsScreen:View {
     func matches(_ title:String) -> Bool { query.isEmpty || title.localizedCaseInsensitiveContains(query) }
 }
 
+extension Color {
+    static let floatingPanel = Color(red:26.0/255,green:26.0/255,blue:30.0/255)
+}
+
 struct Library: View {
+    @AppStorage("ui_nav_alpha") private var panelAlpha = 0.78
     @Environment(\.scenePhase) var phase
     @EnvironmentObject var music:Music
     @State private var query = ""
     @State private var full = false
     @State private var tab = 0
     var body:some View {
-        VStack(spacing:0) {
         Group {
             switch tab {
             case 1: Shelf()
@@ -294,14 +308,20 @@ struct Library: View {
             await music.load()
         }
         .task(id:phase) { if phase == .active { await music.monitorDevices() } }
-        VStack(spacing:6) {
-            if let song = music.queue.current { Mini(song:song,full:$full) }
+        .safeAreaInset(edge:.bottom,spacing:0) {
+        VStack(spacing:0) {
+            if let song = music.queue.current {
+                Mini(song:song,full:$full,panelAlpha:panelAlpha).padding(.vertical,6)
+            }
             HStack(spacing:0) {
                 tabButton(0,"Главная","house.fill")
                 tabButton(1,"Медиатека","books.vertical.fill")
                 tabButton(2,"Поиск","magnifyingglass")
                 tabButton(3,"Профиль","person.crop.circle.fill")
-            }.padding(5).background(Color.panel,in:Capsule()).overlay(Capsule().stroke(.white.opacity(0.11))).padding(.bottom,4)
+            }.padding(.horizontal,6).padding(.vertical,5)
+                .background(Color.floatingPanel.opacity(panelAlpha),in:Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.11),lineWidth:0.75))
+                .padding(.top,4).padding(.bottom,12)
         }
         }.fullScreenCover(isPresented:$full) { Player() }
     }

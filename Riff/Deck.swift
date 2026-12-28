@@ -16,9 +16,11 @@ struct PlaybackSettings:View {
     }
 }
 struct Mini:View {
+    var panelColor:Color { Color.floatingPanel.opacity(min(0.96,panelAlpha + 0.08)) }
     @EnvironmentObject var music:Music
     let song:Song
     @Binding var full:Bool
+    let panelAlpha:Double
     var body:some View {
         HStack(spacing:10) {
             Button { full = true } label: {
@@ -33,12 +35,14 @@ struct Mini:View {
             }.accessibilityIdentifier("openPlayer")
             Heart(song:song)
             Button { music.toggle() } label: { Image(systemName:music.playing ? "pause.fill":"play.fill").font(.title2).frame(width:40,height:44) }
-        }.buttonStyle(.plain).padding(.horizontal,10).frame(height:58).background(Color.panel)
+        }.buttonStyle(.plain).padding(.horizontal,10).frame(height:58).background(panelColor)
         .overlay(alignment:.bottom) {
             GeometryReader { g in
                 Rectangle().fill(.tint).frame(width:g.size.width*min(1,max(0,music.position/max(1,music.duration))),height:2)
             }.frame(height:2)
-        }.clipShape(RoundedRectangle(cornerRadius:16)).padding(.horizontal,12)
+        }.clipShape(RoundedRectangle(cornerRadius:16))
+        .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(.white.opacity(0.11),lineWidth:0.75))
+        .padding(.horizontal,12)
     }
 }
 struct Heart:View {
