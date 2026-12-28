@@ -13,6 +13,7 @@ targets:
     info:
       path: Generated/Info.plist
       properties:
+        UIAppFonts: [inter_variable.ttf, unbounded_bold.ttf]
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         CFBundleDisplayName: Riff Music

@@ -34,7 +34,7 @@ struct MyWave:View {
                 }.aspectRatio(1.55,contentMode:.fit).frame(maxHeight:275)
                 HStack {
                     VStack(alignment:.leading,spacing:3) {
-                        Text("Моя волна").font(.system(size:28,weight:.black)).tracking(-0.9)
+                        Text("Моя волна").font(.display(27)).tracking(-0.9)
                         Text(active ? "Играет для тебя" : "Музыка по твоему вкусу").font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()

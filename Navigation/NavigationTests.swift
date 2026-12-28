@@ -27,8 +27,10 @@ final class NavigationTests:XCTestCase {
         picker.buttons["Текст"].tap()
         XCTAssertTrue(app.descendants(matching:.any)["Я запомню эту минуту"].waitForExistence(timeout:15))
         capture("Lyrics")
-        picker.buttons["Очередь"].tap()
+        app.buttons["openQueue"].tap()
         XCTAssertTrue(app.buttons["queue1"].waitForExistence(timeout:15))
         capture("Queue")
+        app.buttons["queue1"].tap()
+        XCTAssertTrue(app.buttons["queue1"].exists)
     }
 }
