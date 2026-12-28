@@ -89,7 +89,7 @@ struct Home: View {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:20) {
                     HStack {
-                        Image("riff_mark").resizable().scaledToFit().frame(width:40,height:40)
+                        Image("riff_mark").resizable().renderingMode(.template).scaledToFit().frame(width:40,height:40).foregroundStyle(.white)
                         Text("Riff").font(.title2.bold())
                         Spacer()
                         NavigationLink { CollectionScreen(name:"История",tracks:music.history) } label: { Image(systemName:"clock.arrow.circlepath").font(.title2) }
@@ -142,7 +142,7 @@ struct Tile: View {
         VStack(alignment:.leading) {
             Image(systemName:symbol).font(.title2)
             Spacer()
-            Text(name).font(.subheadline.bold()).lineLimit(1)
+            Text(name).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
         }.padding(13).frame(width:146,height:92,alignment:.leading)
             .background(LinearGradient(colors:[color,color.opacity(0.38)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:18))
     }
@@ -295,27 +295,32 @@ struct Library: View {
     @State private var full = false
     @State private var tab = 0
     var body:some View {
+        VStack(spacing:0) {
         TabView(selection:$tab) {
-            Home().tabItem { Label("Главная",systemImage:"house.fill") }.tag(0)
-            Shelf().tabItem { Label("Медиатека",systemImage:"books.vertical") }.tag(1)
+            Home().toolbar(.hidden,for:.tabBar).tag(0)
+            Shelf().toolbar(.hidden,for:.tabBar).tag(1)
             NavigationStack {
                 List { Rows(songs:query.isEmpty ? music.history : music.results) }.navigationTitle("Поиск")
                     .searchable(text:$query,prompt:"Трек или исполнитель").task(id:query) { await music.search(query) }
-            }.tabItem { Label("Поиск",systemImage:"magnifyingglass") }.tag(2)
-            Profile().tabItem { Label("Профиль",systemImage:"person.circle") }.tag(3)
+            }.toolbar(.hidden,for:.tabBar).tag(2)
+            Profile().toolbar(.hidden,for:.tabBar).tag(3)
         }.task {
             #if DEBUG && targetEnvironment(simulator)
             if music.demo {
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("-library") { tab = 1 }
                 if args.contains("-profile") { tab = 3 }
-                full = args.contains("-player") || args.contains("-lyrics")
+                if args.contains("-search") { tab = 2 }
+                if args.contains("-player") || args.contains("-lyrics") || args.contains("-queue") {
+                    try? await Task.sleep(nanoseconds:600_000_000)
+                    full = true
+                }
             }
             #endif
             await music.load()
         }
         .task(id:phase) { if phase == .active { await music.monitorDevices() } }
-        .safeAreaInset(edge:.bottom) {
+        VStack(spacing:6) {
             if let song = music.queue.current {
                 HStack {
                     Button { full = true } label: {
@@ -328,7 +333,21 @@ struct Library: View {
                     Controls()
                 }.padding(12).background(.thinMaterial)
             }
+            HStack(spacing:0) {
+                tabButton(0,"Главная","house.fill")
+                tabButton(1,"Медиатека","books.vertical.fill")
+                tabButton(2,"Поиск","magnifyingglass")
+                tabButton(3,"Профиль","person.crop.circle.fill")
+            }.padding(4).background(Color(white:0.10),in:Capsule()).padding(.horizontal,16)
+        }
         }.sheet(isPresented:$full) { Player() }
+    }
+    func tabButton(_ index:Int,_ title:String,_ symbol:String) -> some View {
+        Button { tab = index } label: {
+            Image(systemName:symbol).font(.title3.bold()).frame(maxWidth:.infinity,minHeight:44)
+                .foregroundStyle(tab == index ? Color.black : Color.gray)
+                .background(tab == index ? Color.white : Color.clear,in:Capsule())
+        }.buttonStyle(.plain).accessibilityLabel(title).accessibilityIdentifier("tab"+String(index))
     }
 }
 struct Playlist: View {
@@ -389,6 +408,7 @@ struct Player: View {
         }.padding(24).presentationDragIndicator(.visible).onAppear {
             #if DEBUG && targetEnvironment(simulator)
             if music.demo && ProcessInfo.processInfo.arguments.contains("-lyrics") { mode = 1 }
+            if music.demo && ProcessInfo.processInfo.arguments.contains("-queue") { mode = 2 }
             #endif
         }
     }

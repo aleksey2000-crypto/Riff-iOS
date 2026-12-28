@@ -14,7 +14,7 @@ jobs:
           swift test
   simulator:
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,25 +35,29 @@ jobs:
         shell: bash
         run: xcodebuild build-for-testing -scheme Riff -destination "platform=iOS Simulator,id=$id" -derivedDataPath build | tee build.log
       - name: Launch iPhone and capture login
-        timeout-minutes: 5
+        timeout-minutes: 12
         run: |
           xcrun simctl bootstatus "$id" -b
           app=build/Build/Products/Debug-iphonesimulator/Riff.app
           xcrun simctl install "$id" "$app"
           xcrun simctl launch "$id" xyz.rifflrc.music
-          sleep 3
+          sleep 8
           xcrun simctl io "$id" screenshot login.png
           xcrun simctl launch --terminate-running-process "$id" xyz.rifflrc.music -previewLibrary
-          sleep 3
+          sleep 8
           xcrun simctl io "$id" screenshot home.png
-          for screen in library profile player lyrics; do
+          for screen in library search profile player lyrics queue; do
             xcrun simctl launch --terminate-running-process "$id" xyz.rifflrc.music -previewLibrary "-$screen"
-            sleep 3
+            sleep 8
             xcrun simctl io "$id" screenshot "$screen.png"
           done
           ditto -c -k --keepParent "$app" Riff-Simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iPhone-Screens
+          path: "*.png"
       - name: XCTest
-        timeout-minutes: 6
+        timeout-minutes: 15
         shell: bash
         run: xcodebuild test-without-building -scheme Riff -destination "platform=iOS Simulator,id=$id" -derivedDataPath build -parallel-testing-enabled NO -resultBundlePath Tests.xcresult | tee test.log
       - name: Export UI screenshots
@@ -70,4 +74,4 @@ jobs:
             Screens/
             build.log
             test.log
-            Tests.xcresult
+

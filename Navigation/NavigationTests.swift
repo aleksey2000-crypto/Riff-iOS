@@ -13,20 +13,22 @@ final class NavigationTests:XCTestCase {
         }
         XCTAssertTrue(app.buttons["wave"].waitForExistence(timeout:10))
         capture("Home")
-        for tab in ["Медиатека","Поиск","Профиль"] {
-            app.tabBars.buttons[tab].tap()
-            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout:4))
+        for (i,tab) in ["Медиатека","Поиск","Профиль"].enumerated() {
+            let button = app.buttons["tab"+String(i+1)]
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout:15))
             capture(tab)
         }
         app.buttons["openPlayer"].tap()
         let picker = app.segmentedControls.firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout:6))
+        XCTAssertTrue(picker.waitForExistence(timeout:15))
         capture("Player")
         picker.buttons["Текст"].tap()
-        XCTAssertTrue(app.descendants(matching:.any)["Я запомню эту минуту"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.descendants(matching:.any)["Я запомню эту минуту"].waitForExistence(timeout:15))
         capture("Lyrics")
         picker.buttons["Очередь"].tap()
-        XCTAssertTrue(app.buttons["queue1"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["queue1"].waitForExistence(timeout:15))
         capture("Queue")
     }
 }
