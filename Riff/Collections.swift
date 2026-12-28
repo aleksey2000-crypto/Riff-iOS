@@ -49,7 +49,7 @@ extension Music {
                     if key == "music:daily-mixes" {
                         for (i,item) in (v["mixes"] as? [Object] ?? []).enumerated() {
                             let songs = (item["tracks"] as? [Object] ?? []).compactMap(Song.init)
-                            if !songs.isEmpty { daily.append(CollectionRow(id:String(i),name:item["name"] as? String ?? "Микс \(i+1)",songs:songs)) }
+                            if !songs.isEmpty { daily.append(CollectionRow(id:String(i),name:item["name"] as? String ?? item["title"] as? String ?? "Микс \(i+1)",songs:songs)) }
                         }
                     }
                     guard let data = v["track"] as? Object, let song = Song(data) else { continue }
@@ -97,7 +97,7 @@ extension Music {
     func share(_ songs:[Song],title:String) async throws -> URL {
         guard !demo, !songs.isEmpty else { throw URLError(.unsupportedURL) }
         let items = songs.prefix(1000).map { ["i":$0.id,"n":$0.title,"a":$0.artist,"s":$0.platform,"r":$0.uri] }
-        let result = try await request("/r-links",body:["k":songs.count == 1 ? "track":"playlist","t":title,"u":"Riff","items":items],auth:false)
+        let result = try await request("/r-links",body:["k":songs.count == 1 ? "track":"mix","t":title,"u":"Riff","items":items],auth:false)
         guard let id = (result["code"] as? String)?.trimmingCharacters(in:.whitespacesAndNewlines),
               id.range(of:"^[A-Za-z0-9_-]{12}$",options:.regularExpression) != nil,
               let url = URL(string:"https://music.rifflrc.xyz/s/?"+id) else { throw URLError(.badServerResponse) }

@@ -22,3 +22,26 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(Lyric.parse("[ar:demo]\n[01:00.50]B\n[00:02]A").map(\.time),[2,60.5])
     }
 }
+
+extension LibraryTests {
+    func testQueueEditing() throws {
+        let songs = try ["a","b","c","d"].map { try XCTUnwrap(Song(["title":$0,"id":$0])) }
+        var queue = Queue(tracks:songs,index:2)
+        queue.reorder(IndexSet(integer:0),to:4)
+        XCTAssertEqual(queue.index,1)
+        queue.reorder(IndexSet(integer:1),to:0)
+        queue.remove(IndexSet([0,2]))
+        XCTAssertEqual(queue.current?.id,"c")
+        XCTAssertEqual(queue.tracks.count,3)
+    }
+    func testShare() throws {
+        XCTAssertEqual(RiffLink.id(try XCTUnwrap(URL(string:"https://music.rifflrc.xyz/s/?abcdef0123-_"))),"abcdef0123-_")
+        XCTAssertNil(RiffLink.id(try XCTUnwrap(URL(string:"https://other.example/s/?abcdef0123-_"))))
+        XCTAssertNil(RiffLink.decode(["n":"Missing"]))
+        XCTAssertEqual(RiffLink.decode(["n":"Track","i":"123","a":"Artist"])?.artist,"Artist")
+    }
+    func testFavoriteMatching() {
+        XCTAssertEqual(Song(["id":"x","title":"Тест (Official Video)","artist":"Ёж"])?.cloudKey,Song(["id":"y","title":"тест","artist":"еж"])?.cloudKey)
+        XCTAssertTrue(Lyric.parse("[00:nan]invalid").isEmpty)
+    }
+}

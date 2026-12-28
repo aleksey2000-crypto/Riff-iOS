@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   simulator:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +32,9 @@ jobs:
           xcrun simctl launch "$id" xyz.rifflrc.music
           sleep 3
           xcrun simctl io "$id" screenshot login.png
+          xcrun simctl launch --terminate-running-process "$id" xyz.rifflrc.music -previewLibrary
+          sleep 3
+          xcrun simctl io "$id" screenshot home.png
           ditto -c -k --keepParent "$app" Riff-Simulator.zip
       - name: XCTest
         if: success() || failure()
@@ -49,6 +52,7 @@ jobs:
           path: |
             Riff-Simulator.zip
             login.png
+            home.png
             Screens/
             build.log
             test.log

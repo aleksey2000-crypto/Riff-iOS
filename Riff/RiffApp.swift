@@ -111,7 +111,7 @@ struct Home: View {
                                 Image(systemName:"play.circle.fill").font(.system(size:54))
                             }.padding(18)
                         }.frame(height:208).clipShape(RoundedRectangle(cornerRadius:26))
-                    }.buttonStyle(.plain).disabled(music.wave.isEmpty)
+                    }.buttonStyle(.plain).disabled(music.wave.isEmpty).accessibilityIdentifier("wave")
                     ScrollView(.horizontal,showsIndicators:false) {
                         HStack(spacing:12) {
                             NavigationLink { CollectionScreen(name:"Любимые треки",tracks:music.likes) } label: {
@@ -214,13 +214,20 @@ struct ImportScreen:View {
     var body:some View {
         Form {
             Section("Плейлист по ссылке") {
-                TextField("YouTube Music, Spotify, Яндекс Музыка",text:$url).autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
+                TextField("Riff, YouTube Music, Spotify, Яндекс, Apple",text:$url).autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
                 Button("Загрузить список") {
                     Task {
                         busy = true
                         defer { busy = false }
                         do {
                             guard let address = URL(string:url),address.scheme == "https",let host = address.host?.lowercased() else { throw URLError(.badURL) }
+                            if let code = RiffLink.id(address) {
+                                let data = try await music.request("/r-links/"+code,auth:false)
+                                tracks = (data["items"] as? [Object] ?? []).compactMap(RiffLink.decode)
+                                guard !tracks.isEmpty else { throw URLError(.cannotParseResponse) }
+                                name = data["t"] as? String ?? "Из Riff"
+                                return
+                            }
                             let routes = ["music.youtube.com":"playlist","www.youtube.com":"playlist","youtube.com":"playlist","open.spotify.com":"spotify","music.yandex.ru":"yandex","music.yandex.kz":"yandex","music.apple.com":"apple"]
                             guard let route = routes[host] else { throw URLError(.unsupportedURL) }
                             let data = try await music.request("/api/riff/tv/engine/api/"+route+"-import",["url":url])
@@ -347,7 +354,7 @@ struct Player: View {
                 if mode == 0 { Spacer(); Art(song:song).gesture(DragGesture().onEnded { swipe in
                     if abs(swipe.translation.width) > 55 { music.move(swipe.translation.width < 0 ? 1 : -1) }
                 }); Spacer() }
-                else if mode == 2 { List { Rows(songs:music.queue.tracks) } }
+                else if mode == 2 { QueueEditor() }
                 else { Lyrics() }
                 Text(song.title).font(.title.bold()).lineLimit(2)
                 Text(song.artist).foregroundStyle(.secondary)
@@ -380,6 +387,31 @@ struct Lyrics: View {
             }.onChange(of:active) { _, next in
                 if let next { withAnimation { proxy.scrollTo(next,anchor:.center) } }
             }
+        }
+    }
+}
+
+struct QueueEditor:View {
+    @EnvironmentObject var music:Music
+    var body:some View {
+        VStack {
+            HStack { Text("В очереди · \(music.queue.tracks.count)").bold(); Spacer(); EditButton() }
+            List {
+                ForEach(music.queue.tracks.indices,id:\.self) { i in
+                    let song = music.queue.tracks[i]
+                    Button { music.play(music.queue.tracks,i) } label: {
+                        HStack {
+                            Art(song:song).frame(width:40,height:40)
+                            VStack(alignment:.leading) {
+                                Text(song.title).bold().foregroundStyle(i == music.queue.index ? Color.mint : Color.white)
+                                Text(song.artist).font(.caption).foregroundStyle(.secondary)
+                            }.lineLimit(1)
+                        }
+                    }.accessibilityIdentifier("queue\(i)").deleteDisabled(i == music.queue.index)
+                }
+                .onMove { music.queue.reorder($0,to:$1) }
+                .onDelete { music.queue.remove($0) }
+            }.listStyle(.plain)
         }
     }
 }

@@ -11,7 +11,7 @@ final class NavigationTests:XCTestCase {
             image.lifetime = .keepAlways
             add(image)
         }
-        XCTAssertTrue(app.staticTexts["Моя волна"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["wave"].waitForExistence(timeout:10))
         capture("Home")
         for tab in ["Медиатека","Поиск","Профиль"] {
             app.tabBars.buttons[tab].tap()
@@ -26,7 +26,7 @@ final class NavigationTests:XCTestCase {
         XCTAssertTrue(app.staticTexts["Я запомню эту минуту"].waitForExistence(timeout:5))
         capture("Lyrics")
         picker.buttons["Очередь"].tap()
-        XCTAssertTrue(app.staticTexts["Радиоволна"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["queue1"].waitForExistence(timeout:5))
         capture("Queue")
     }
 }

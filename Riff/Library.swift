@@ -34,7 +34,7 @@ struct Lyric: Equatable {
         raw.components(separatedBy: .newlines).compactMap { line -> Lyric? in
             guard line.hasPrefix("["), let end = line.firstIndex(of: "]") else { return nil }
             let parts = line[..<end].dropFirst().split(separator: ":")
-            guard parts.count == 2, let m = Double(parts[0]), let s = Double(parts[1]) else { return nil }
+            guard parts.count == 2, let m = Double(parts[0]), let s = Double(parts[1]),m.isFinite,m >= 0,m < 1440,s >= 0,s < 60 else { return nil }
             return Lyric(time: 60*m+s, text: String(line[line.index(after:end)...]))
         }.sorted { $0.time < $1.time }
     }
@@ -48,5 +48,41 @@ struct Queue {
         guard tracks.indices.contains(index + delta) else { return false }
         index += delta
         return true
+    }
+}
+
+enum RiffLink {
+    static func id(_ url:URL) -> String? {
+        guard url.scheme == "https",url.host == "music.rifflrc.xyz",
+            ["/s/","/s"].contains(url.path),let code = url.query,code.count == 12,
+            code.range(of:"^[A-Za-z0-9_-]+$",options:.regularExpression) != nil else { return nil }
+        return code
+    }
+    static func decode(_ row:Object) -> Song? {
+        guard let id = row["i"] as? String, let title = row["n"] as? String else { return nil }
+        return Song(["id":id,"uri":row["r"] as? String ?? id,"title":title,
+                     "artist":row["a"] as? String ?? "","source":row["s"] as? String ?? "ytmusic"])
+    }
+}
+
+extension Queue {
+    mutating func remove(_ offsets:IndexSet) {
+        for i in offsets.reversed() where tracks.indices.contains(i) && i != index {
+            tracks.remove(at:i)
+            if i < index { index -= 1 }
+        }
+    }
+    mutating func reorder(_ offsets:IndexSet, to target:Int) {
+        guard (0...tracks.count).contains(target), offsets.allSatisfy(tracks.indices.contains) else { return }
+        let moved = offsets.map { tracks[$0] }
+        let start = target - offsets.filter { $0 < target }.count
+        if let at = offsets.firstIndex(of:index) {
+            index = start + offsets.distance(from:offsets.startIndex,to:at)
+        } else {
+            index -= offsets.filter { $0 < index }.count
+            if start <= index { index += moved.count }
+        }
+        for i in offsets.reversed() { tracks.remove(at:i) }
+        tracks.insert(contentsOf:moved,at:start)
     }
 }
