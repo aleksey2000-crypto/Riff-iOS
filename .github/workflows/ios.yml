@@ -1,5 +1,13 @@
 name: iPhone
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      machine:
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel, macos-26]
 permissions:
   contents: read
 jobs:
@@ -13,7 +21,7 @@ jobs:
           swiftc -frontend -parse Riff/*.swift Navigation/*.swift
           swift test
   simulator:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.machine || 'macos-15' }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
