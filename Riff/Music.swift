@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Combine
+import MediaPlayer
 import Security
 
 struct Mix: Identifiable { let id, name: String }
@@ -53,6 +54,7 @@ enum Vault {
     private var failure: NSKeyValueObservation?
 
     init() {
+        installCommands()
         signedIn = credentials["access_token"] != nil
         timer = player.addPeriodicTimeObserver(forInterval:CMTime(seconds:0.25,preferredTimescale:600),queue:.main) { [weak self] time in
             Task { @MainActor in
@@ -60,7 +62,47 @@ enum Vault {
                 if time.seconds.isFinite { self.position = time.seconds }
                 if let value = self.player.currentItem?.duration.seconds, value.isFinite { self.duration = value }
                 self.playing = self.player.timeControlStatus != .paused
+                self.publishPlayback()
             }
+        }
+    }
+
+    private var lastPlaybackState = ""
+    private func publishPlayback() {
+        guard let song = queue.current else { return }
+        let state = "\(song.id)-\(playing)-\(Int(position))-\(duration)"
+        guard state != lastPlaybackState else { return }
+        lastPlaybackState = state
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle:song.title,
+            MPMediaItemPropertyArtist:song.artist,
+            MPMediaItemPropertyPlaybackDuration:duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime:position,
+            MPNowPlayingInfoPropertyPlaybackRate:Double(player.rate)
+        ]
+    }
+    private func installCommands() {
+        let commands = MPRemoteCommandCenter.shared()
+        commands.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.player.play() }
+            return .success
+        }
+        commands.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.player.pause() }
+            return .success
+        }
+        commands.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.move(1) }
+            return .success
+        }
+        commands.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.move(-1) }
+            return .success
+        }
+        commands.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let value = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime else { return .commandFailed }
+            Task { @MainActor in self?.seek(value) }
+            return .success
         }
     }
 
@@ -128,6 +170,8 @@ enum Vault {
         credentials = [:]
         player.replaceCurrentItem(with:nil)
         queue = Queue()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
         wave = []; chart = []; likes = []; lists = []; results = []; lines = []; plain = ""
         signedIn = false
     }

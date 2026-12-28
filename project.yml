@@ -11,6 +11,14 @@ targets:
     type: application
     platform: iOS
     sources: [Riff]
+    info:
+      path: Generated/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        CFBundleDisplayName: Riff Music
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: xyz.rifflrc.music
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
