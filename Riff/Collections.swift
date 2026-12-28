@@ -41,6 +41,7 @@ extension Music {
             var recent: [(Double,Song)] = []
             var favorites: [(Double,Song)] = []
             var daily:[CollectionRow] = []
+            var negatives:[Song] = []
             while true {
                 let result = try await request("/api/riff/sync",["limit":"500","offset":String(offset)])
                 guard let rows = result["rows"] as? [Object] else { return }
@@ -53,6 +54,7 @@ extension Music {
                         }
                     }
                     guard let data = v["track"] as? Object, let song = Song(data) else { continue }
+                    if key.hasPrefix("rating:"),v["value"] as? Int == -1 { negatives.append(song) }
                     if key.hasPrefix("play:") { recent.append((v["playedAt"] as? Double ?? 0,song)) }
                     if key.hasPrefix("favorite:"), v["selected"] as? Bool == true { favorites.append((v["addedAt"] as? Double ?? 0,song)) }
                 }
@@ -60,22 +62,28 @@ extension Music {
                 offset += rows.count
             }
             history = recent.sorted { $0.0 > $1.0 }.prefix(80).map { $0.1 }
+            disliked = negatives
             mixes = daily
             likes = favorites.sorted { $0.0 > $1.0 }.map { $0.1 }
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
-    func changeFavorite(_ song:Song) async {
+    func changeFavorite(_ song:Song, dislike:Bool = false) async {
         let key = song.cloudKey
         guard pending.insert(key).inserted else { return }
         defer { pending.remove(key) }
-        let add = !likes.contains { $0.cloudKey == key }
+        let negative = dislike && !disliked.contains { $0.cloudKey == key }
+        let add = !dislike && !likes.contains { $0.cloudKey == key }
         do {
             if !demo {
                 let value:Object = ["selected":add,"track":song.payload,"addedAt":Date().timeIntervalSince1970*1000]
                 let change:Object = ["key":key,"value":value]
-                _ = try await request("/api/riff/sync",body:["changes":[change]])
+                let rating:Object = ["value":negative ? -1 : (add ? 1 : 0),"track":song.payload]
+                let other:Object = ["key":key.replacingOccurrences(of:"favorite:",with:"rating:"),"value":rating]
+                _ = try await request("/api/riff/sync",body:["changes":[change,other]])
             }
+            disliked.removeAll { $0.cloudKey == key }
+            if negative { disliked.append(song); wave.removeAll { $0.cloudKey == key } }
             likes.removeAll { $0.cloudKey == key }
             if add { likes.insert(song,at:0) }
         } catch { self.error = error.localizedDescription }
@@ -114,7 +122,13 @@ extension Music {
     }
     func playbackURL(_ song:Song) async throws -> URL {
         if downloads.contains(where:{$0.cloudKey == song.cloudKey}) && FileManager.default.fileExists(atPath:local(song).path) { return local(song) }
-        let data = try await request("/api/riff/tv/engine/api/stream-info",song.parameters)
+        var resolved = song
+        if song.id.hasPrefix("match:") || song.platform == "match" {
+            let matches = try await songs("search",["q":song.artist+" "+song.title])
+            guard let match = matches.first(where:{$0.cloudKey == song.cloudKey}) else { throw URLError(.resourceUnavailable) }
+            resolved = match
+        }
+        let data = try await request("/api/riff/tv/engine/api/stream-info",resolved.parameters)
         guard let path = data["streamUrl"] as? String,let url = URL(string:path,relativeTo:URL(string:"https://92.5.154.152.nip.io"))?.absoluteURL,url.scheme == "https" else { throw URLError(.badURL) }
         return url
     }
@@ -143,5 +157,35 @@ extension Music {
             }
             try JSONEncoder().encode(downloads).write(to:storage.appending(path:"library.json"),options:.atomic)
         } catch { self.error = "Не удалось изменить загрузку. Для офлайна нужен прямой аудиофайл." }
+    }
+}
+
+extension Music {
+    func recordPlay(_ song:Song,fromWave:Bool) async {
+        let known = history.contains { $0.cloudKey == song.cloudKey }
+        history = [song] + Array(history.filter { $0.cloudKey != song.cloudKey }.prefix(79))
+        let key = song.cloudKey.replacingOccurrences(of:"favorite:",with:"play:")
+        let value:Object = ["track":song.payload,"playedAt":Date().timeIntervalSince1970*1000,"forTaste":!fromWave || known]
+        let change:Object = ["key":key,"value":value]
+        _ = try? await request("/api/riff/sync",body:["changes":[change]])
+    }
+
+    func extendWave() async {
+        guard signedIn,!demo,pending.insert("wave").inserted else { return }
+        defer { pending.remove("wave") }
+        let recent = isWave ? Array(queue.tracks.suffix(80)) : []
+        let body:Object = ["algorithm":"apk-wave","history":history.map(\.payload),
+                           "favorites":likes.prefix(250).map(\.payload),"limit":16,
+                           "searchTracks":results.prefix(32).map(\.payload),
+                           "dislikes":disliked.prefix(250).map(\.payload),"wave":true]
+        do {
+            let data = try await request("/api/riff/tv/engine/api/vibe",body:body)
+            var seen = Set((recent + disliked).map(\.cloudKey))
+            let next = (data["tracks"] as? [Object] ?? []).compactMap(Song.init).filter { seen.insert($0.cloudKey).inserted }
+            if !next.isEmpty {
+                wave = next
+                if isWave && !recent.isEmpty { queue.tracks.append(contentsOf:next) }
+            }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }

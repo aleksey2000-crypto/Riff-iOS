@@ -40,8 +40,14 @@ extension LibraryTests {
         XCTAssertNil(RiffLink.decode(["n":"Missing"]))
         XCTAssertEqual(RiffLink.decode(["n":"Track","i":"123","a":"Artist"])?.artist,"Artist")
     }
+    func testImportedAlbumWithoutVideoID() {
+        XCTAssertEqual(Song.imported(["title":"Demo","artist":"AB"])?.id,"match:AB Demo")
+        XCTAssertNil(Song.imported([:]))
+    }
+    #if os(iOS)
     func testFavoriteMatching() {
         XCTAssertEqual(Song(["id":"x","title":"Тест (Official Video)","artist":"Ёж"])?.cloudKey,Song(["id":"y","title":"тест","artist":"еж"])?.cloudKey)
         XCTAssertTrue(Lyric.parse("[00:nan]invalid").isEmpty)
     }
+    #endif
 }

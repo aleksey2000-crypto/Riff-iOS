@@ -5,7 +5,7 @@ import MediaPlayer
 import Security
 
 struct Mix: Identifiable { let id, name: String }
-typealias Object = [String:Any]
+
 
 enum Vault {
     static var key: Object {
@@ -41,6 +41,8 @@ enum Vault {
     @Published var repeatOne = false
     @Published var pending = Set<String>()
     var accountID:String { (credentials["user"] as? Object)?["id"] as? String ?? "" }
+    @Published var disliked:[Song] = []
+    @Published var isWave = false
     @Published var wave:[Song] = []
     @Published var chart:[Song] = []
     @Published var likes:[Song] = []
@@ -198,7 +200,7 @@ enum Vault {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
         history = []; mixes = []; downloads = []; pending.removeAll(); sleepUntil = nil
-        wave = []; chart = []; likes = []; lists = []; results = []; lines = []; plain = ""
+        disliked = []; isWave = false; wave = []; chart = []; likes = []; lists = []; results = []; lines = []; plain = ""
         signedIn = false
     }
     func songs(_ route:String,_ params:[String:String] = [:]) async throws -> [Song] {
@@ -207,13 +209,15 @@ enum Vault {
     }
     func load() async {
         if demo { return }
+        guard pending.insert("home").inserted else { return }
+        defer { pending.remove("home") }
         restoreDownloads()
         await readCollections()
         for route in ["wave","chart","playlists"] {
             guard signedIn && !Task.isCancelled else { return }
             do {
                 switch route {
-                case "wave": wave = try await songs(route)
+                case "wave": wave = try await songs(route).filter { !disliked.contains($0) }
                 case "chart": chart = try await songs(route)
                 default:
                     let data = try await request(api+route)
@@ -225,6 +229,7 @@ enum Vault {
             } catch is CancellationError { return }
             catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
+        if wave.isEmpty { await extendWave() }
     }
     func search(_ text:String) async {
         let query = text.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -237,14 +242,14 @@ enum Vault {
     }
     func move(_ by:Int) {
         if shuffle && by == 1 && queue.tracks.count > 1 {
-            play(queue.tracks,(queue.index + Int.random(in:1..<queue.tracks.count)) % queue.tracks.count)
+            play(queue.tracks,(queue.index + Int.random(in:1..<queue.tracks.count)) % queue.tracks.count,fromWave:isWave)
             return
         }
-        if queue.move(by) { play(queue.tracks,queue.index) }
+        if queue.move(by) { play(queue.tracks,queue.index,fromWave:isWave) }
     }
     func toggle() {
         if demo { playing.toggle(); return }
-        if player.currentItem == nil || player.currentItem?.status == .failed { play(queue.tracks,queue.index) }
+        if player.currentItem == nil || player.currentItem?.status == .failed { play(queue.tracks,queue.index,fromWave:isWave) }
         else if playing { player.pause(); playing = false }
         else {
             if position >= duration - 0.25 && duration > 0 { seek(0) }
@@ -257,7 +262,7 @@ enum Vault {
         if playing { player.rate = value }
     }
     func seek(_ value:Double) { if demo { position = value; return }; player.seek(to:CMTime(seconds:value,preferredTimescale:600)) }
-    func play(_ tracks:[Song],_ index:Int) {
+    func play(_ tracks:[Song],_ index:Int,fromWave:Bool = false) {
         guard tracks.indices.contains(index) else { return }
         playback?.cancel()
         if let end { NotificationCenter.default.removeObserver(end) }
@@ -266,7 +271,7 @@ enum Vault {
         let song = tracks[index]
         queue = Queue(tracks:tracks,index:index)
         position = 0; duration = song.duration; lines = []; plain = "Загрузка…"; playing = false
-        history = [song] + history.filter { $0.id != song.id }.prefix(79)
+        isWave = fromWave
         if demo {
             position = 46
             lines = Lyric.parse("[00:00]Город ещё не проснулся\n[00:24]Свет на мокром стекле\n[00:42]Я запомню эту минуту\n[00:52]И оставлю её тебе")
@@ -296,6 +301,18 @@ enum Vault {
                 player.replaceCurrentItem(with:item)
                 player.defaultRate = rate
                 player.play()
+                Task { [weak self,weak item] in
+                    guard let self,let item else { return }
+                    if fromWave && self.queue.tracks.count - index <= 3 { await self.extendWave() }
+                    for _ in 0..<60 {
+                        guard self.player.currentItem === item, item.status != .failed else { return }
+                        if item.currentTime().seconds > 1 {
+                            await self.recordPlay(song,fromWave:fromWave)
+                            return
+                        }
+                        try? await Task.sleep(nanoseconds:500_000_000)
+                    }
+                }
                 let response = try? await request(api+"engine/api/lyrics",song.parameters)
                 guard !Task.isCancelled else { return }
                 let text = response?["lyrics"] as? String ?? ""

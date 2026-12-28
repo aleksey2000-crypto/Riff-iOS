@@ -1,5 +1,7 @@
 import Foundation
 
+typealias Object = [String:Any]
+
 struct Song: Identifiable, Equatable, Codable {
     let id, title, artist, art, uri, platform: String
     let duration: Double
@@ -21,6 +23,14 @@ struct Song: Identifiable, Equatable, Codable {
         let src = string("platform","source")
         platform = src.isEmpty ? "ytmusic" : src
         guard !title.isEmpty, !id.isEmpty else { return nil }
+    }
+    static func imported(_ row:Object) -> Song? {
+        if let song = Song(row) { return song }
+        guard let title = row["title"] as? String, !title.isEmpty else { return nil }
+        var data = row
+        data["id"] = "match:" + (row["artist"] as? String ?? "") + " " + title
+        data["source"] = "match"
+        return Song(data)
     }
     var parameters: [String:String] {
         ["id":id,"url":uri,"title":title,"artist":artist,"platform":platform,"duration":String(Int(duration)),"q":artist+" "+title]

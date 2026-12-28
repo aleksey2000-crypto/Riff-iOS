@@ -71,6 +71,7 @@ struct Rows: View {
                     if music.queue.current?.id == song.id { Image(systemName:"waveform") }
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).contextMenu {
+                Button(music.disliked.contains{$0.cloudKey == song.cloudKey} ? "Вернуть в рекомендации":"Не рекомендовать") { Task { await music.changeFavorite(song,dislike:true) } }
                 Button("В очередь",systemImage:"text.badge.plus") { music.queue.tracks.append(song) }
                 Button(music.likes.contains{$0.cloudKey == song.cloudKey} ? "Убрать из любимых":"В любимые") { Task { await music.changeFavorite(song) } }
                 Button(music.downloads.contains{$0.cloudKey == song.cloudKey} ? "Удалить загрузку":"Скачать") { Task { await music.download(song) } }.disabled(music.demo)
@@ -91,7 +92,7 @@ struct Home: View {
                         Spacer()
                         NavigationLink { CollectionScreen(name:"История",tracks:music.history) } label: { Image(systemName:"clock.arrow.circlepath").font(.title2) }
                     }
-                    Button { music.play(music.wave,0) } label: {
+                    Button { music.play(music.wave,0,fromWave:true) } label: {
                         ZStack(alignment:.bottomLeading) {
                             LinearGradient(colors:[Color(red:0.07,green:0.18,blue:0.25),.indigo,Color(red:0.14,green:0.08,blue:0.31)],startPoint:.topLeading,endPoint:.bottomTrailing)
                             Canvas { c,size in
@@ -170,7 +171,8 @@ struct CollectionScreen:View {
     let tracks:[Song]
     @State private var filter = ""
     var body:some View {
-        let rows = tracks.filter { filter.isEmpty || ($0.title+" "+$0.artist).localizedCaseInsensitiveContains(filter) }
+        let source = name == "Любимые треки" ? music.likes : name == "Скачанные" ? music.downloads : tracks
+        let rows = source.filter { filter.isEmpty || ($0.title+" "+$0.artist).localizedCaseInsensitiveContains(filter) }
         List {
             Button("Слушать всё",systemImage:"play.fill") { music.play(rows,0) }.disabled(rows.isEmpty)
             Rows(songs:rows)
@@ -189,6 +191,7 @@ struct Shelf:View {
                 NavigationLink { CollectionScreen(name:"Скачанные",tracks:music.downloads) } label: {
                     Label("Скачанные · \(music.downloads.count)",systemImage:"arrow.down.circle.fill")
                 }
+                NavigationLink { CollectionScreen(name:"Не рекомендовать",tracks:music.disliked) } label: { Label("Не рекомендовать",systemImage:"hand.thumbsdown") }
                 NavigationLink { ImportScreen() } label: { Label("Импорт музыки",systemImage:"square.and.arrow.down") }
                 Section("Плейлисты") {
                     ForEach(music.lists,id:\.id) { item in NavigationLink(item.name) { Playlist(item:item) } }
@@ -228,11 +231,11 @@ struct ImportScreen:View {
                                 name = data["t"] as? String ?? "Из Riff"
                                 return
                             }
-                            let routes = ["music.youtube.com":"playlist","www.youtube.com":"playlist","youtube.com":"playlist","open.spotify.com":"spotify","music.yandex.ru":"yandex","music.yandex.kz":"yandex","music.apple.com":"apple"]
+                            let routes = ["music.youtube.com":"playlist","www.youtube.com":"playlist","youtube.com":"playlist","open.spotify.com":"spotify","music.yandex.ru":"yandex","music.yandex.kz":"yandex","music.apple.com":"apple","vk.com":"vk","vk.ru":"vk","soundcloud.com":"playlist","www.deezer.com":"playlist"]
                             guard let route = routes[host] else { throw URLError(.unsupportedURL) }
                             let data = try await music.request("/api/riff/tv/engine/api/"+route+"-import",["url":url])
                             let list = data["playlist"] as? Object ?? data
-                            tracks = (list["tracks"] as? [Object] ?? []).compactMap(Song.init)
+                            tracks = (list["tracks"] as? [Object] ?? []).compactMap(Song.imported)
                             name = list["name"] as? String ?? "Мой плейлист"
                             if tracks.isEmpty { throw URLError(.cannotParseResponse) }
                         } catch { music.error = error.localizedDescription }
@@ -399,7 +402,7 @@ struct QueueEditor:View {
             List {
                 ForEach(music.queue.tracks.indices,id:\.self) { i in
                     let song = music.queue.tracks[i]
-                    Button { music.play(music.queue.tracks,i) } label: {
+                    Button { music.play(music.queue.tracks,i,fromWave:music.isWave) } label: {
                         HStack {
                             Art(song:song).frame(width:40,height:40)
                             VStack(alignment:.leading) {
