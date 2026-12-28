@@ -13,7 +13,7 @@ jobs:
           swiftc -frontend -parse Riff/*.swift Navigation/*.swift
           swift test
   simulator:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +21,7 @@ jobs:
           persist-credentials: false
       - name: Generate project
         run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           xcodegen generate
       - name: Select iPhone
@@ -28,7 +29,7 @@ jobs:
           set -eo pipefail
           id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")))')
           echo "id=$id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$id"
+          xcrun simctl boot "$id" || xcrun simctl bootstatus "$id" -b
       - name: Compile app and tests
         shell: bash
         run: xcodebuild build-for-testing -scheme Riff -destination "platform=iOS Simulator,id=$id" -derivedDataPath build | tee build.log

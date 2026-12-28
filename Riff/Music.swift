@@ -29,6 +29,13 @@ enum Vault {
 }
 
 @MainActor final class Music: ObservableObject {
+    @Published var devices:[Speaker] = []
+    let deviceID:String = {
+        if let value = UserDefaults.standard.string(forKey:"deviceID") { return value }
+        let value = UUID().uuidString
+        UserDefaults.standard.set(value,forKey:"deviceID")
+        return value
+    }()
     @Published var signedIn = false
     @Published var error: String?
     @Published var history:[Song] = []
@@ -203,7 +210,7 @@ enum Vault {
         queue = Queue()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
-        history = []; mixes = []; downloads = []; pending.removeAll(); sleepUntil = nil
+        devices = []; history = []; mixes = []; downloads = []; pending.removeAll(); sleepUntil = nil
         disliked = []; isWave = false; wave = []; chart = []; likes = []; lists = []; results = []; lines = []; plain = ""
         signedIn = false
     }
@@ -266,7 +273,9 @@ enum Vault {
         if playing { player.rate = value }
     }
     func seek(_ value:Double) { if demo { position = value; return }; player.seek(to:CMTime(seconds:value,preferredTimescale:600)) }
-    func play(_ tracks:[Song],_ index:Int,fromWave:Bool = false) {
+    var hasStarted:Bool { player.timeControlStatus == .playing }
+    func pauseLocal() { player.pause(); playing = false }
+    func play(_ tracks:[Song],_ index:Int,fromWave:Bool = false,at start:Double = 0,autoplay:Bool = true) {
         guard tracks.indices.contains(index) else { return }
         playback?.cancel()
         if let end { NotificationCenter.default.removeObserver(end) }
@@ -304,7 +313,8 @@ enum Vault {
                 }
                 player.replaceCurrentItem(with:item)
                 player.defaultRate = rate
-                player.play()
+                if start > 0 { seek(start) }
+                if autoplay { player.play() }
                 Task { [weak self,weak item] in
                     guard let self,let item else { return }
                     if fromWave && self.queue.tracks.count - index <= 3 { await self.extendWave() }
@@ -317,12 +327,21 @@ enum Vault {
                         try? await Task.sleep(nanoseconds:500_000_000)
                     }
                 }
-                let response = try? await request(api+"engine/api/lyrics",song.parameters)
-                guard !Task.isCancelled else { return }
-                let text = response?["lyrics"] as? String ?? ""
-                lines = Lyric.parse(text)
-                plain = text.isEmpty ? "Текст недоступен" : text
+                await fetchLyrics()
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
+    }
+    private var lyricRequest = UUID()
+    func fetchLyrics() async {
+        guard !demo,let song = queue.current else { return }
+        let id = UUID()
+        lyricRequest = id
+        var params = song.parameters
+        params["source"] = UserDefaults.standard.string(forKey:"lyricsSource") ?? "auto"
+        let response = try? await request(api+"engine/api/lyrics",params)
+        guard lyricRequest == id,!Task.isCancelled,queue.current == song else { return }
+        let text = response?["lyrics"] as? String ?? ""
+        lines = Lyric.parse(text)
+        plain = text.isEmpty ? "Текст недоступен" : text
     }
 }

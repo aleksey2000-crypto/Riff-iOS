@@ -89,32 +89,13 @@ struct Home: View {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:20) {
                     HStack {
-                        Image(systemName:"waveform").foregroundStyle(.mint)
-                        Text("Riff").font(.largeTitle.bold())
+                        Image("riff_mark").resizable().scaledToFit().frame(width:40,height:40)
+                        Text("Riff").font(.title2.bold())
                         Spacer()
                         NavigationLink { CollectionScreen(name:"История",tracks:music.history) } label: { Image(systemName:"clock.arrow.circlepath").font(.title2) }
                     }
-                    Button { music.play(music.wave,0,fromWave:true) } label: {
-                        ZStack(alignment:.bottomLeading) {
-                            LinearGradient(colors:[Color(red:0.07,green:0.18,blue:0.25),.indigo,Color(red:0.14,green:0.08,blue:0.31)],startPoint:.topLeading,endPoint:.bottomTrailing)
-                            Canvas { c,size in
-                                for n in 0..<57 {
-                                    let x = Double(n)/56
-                                    let h = (0.18 + 0.82 * sin(.pi*x)) * (24 + 19*cos(x*15)+10*sin(x*45))
-                                    let rect = CGRect(x:x*size.width,y:74-h,width:3,height:2*h)
-                                    c.fill(Path(roundedRect:rect,cornerRadius:2),with:.color(.mint.opacity(0.45+0.5*x)))
-                                }
-                            }
-                            HStack {
-                                VStack(alignment:.leading) {
-                                    Text("Моя волна").font(.system(size:29,weight:.black))
-                                    Text("Для тебя").font(.subheadline).opacity(0.75)
-                                }
-                                Spacer()
-                                Image(systemName:"play.circle.fill").font(.system(size:54))
-                            }.padding(18)
-                        }.frame(height:208).clipShape(RoundedRectangle(cornerRadius:26))
-                    }.buttonStyle(.plain).disabled(music.wave.isEmpty).accessibilityIdentifier("wave")
+                    MyWave()
+                    Text("Подборки").font(.title2.bold())
                     ScrollView(.horizontal,showsIndicators:false) {
                         HStack(spacing:12) {
                             NavigationLink { CollectionScreen(name:"Любимые треки",tracks:music.likes) } label: {
@@ -128,7 +109,7 @@ struct Home: View {
                         }
                     }.buttonStyle(.plain)
                     if !music.history.isEmpty {
-                        Text("Недавно слушали").font(.title2.bold())
+                        Text("Недавнее").font(.title2.bold())
                         ScrollView(.horizontal,showsIndicators:false) {
                             HStack(spacing:14) {
                                 ForEach(music.history.indices,id:\.self) { i in
@@ -266,10 +247,13 @@ struct ImportScreen:View {
 
 struct Profile:View {
     @EnvironmentObject var music:Music
+    @AppStorage("lyricsOffset") var offset = 0.0
+    @AppStorage("lyricsSource") var provider = "auto"
     @AppStorage("accent") var tint = 0
     var body:some View {
         NavigationStack {
             Form {
+                NavigationLink { DevicesView() } label: { Label("Устройства",systemImage:"airplayaudio") }
                 Section("Моя музыка") {
                     LabeledContent("Любимые",value:String(music.likes.count))
                     LabeledContent("Скачанные",value:String(music.downloads.count))
@@ -286,6 +270,17 @@ struct Profile:View {
                         Button("Отменить") { music.sleepUntil = nil }
                     }
                 }
+                Section("Караоке") {
+                    Picker("Источник",selection:$provider) {
+                        Text("Авто").tag("auto")
+                        Text("LRCLIB").tag("lrclib")
+                        Text("Musixmatch").tag("lrcmux")
+                        Text("Genius").tag("genius")
+                    }.onChange(of:provider) { _,_ in Task { await music.fetchLyrics() } }
+                    Slider(value:$offset,in:-5...5,step:0.1)
+                    Text("Сдвиг текста · \(offset,specifier:"%.1f") с")
+                    Button("Сбросить") { offset = 0 }
+                }
                 Link("Поддержка",destination:URL(string:"https://t.me/Rifflrc_bot")!)
                 Button("Выйти",role:.destructive) { music.logout() }
             }.navigationTitle("Профиль")
@@ -294,6 +289,7 @@ struct Profile:View {
 }
 
 struct Library: View {
+    @Environment(\.scenePhase) var phase
     @EnvironmentObject var music:Music
     @State private var query = ""
     @State private var full = false
@@ -318,6 +314,7 @@ struct Library: View {
             #endif
             await music.load()
         }
+        .task(id:phase) { if phase == .active { await music.monitorDevices() } }
         .safeAreaInset(edge:.bottom) {
             if let song = music.queue.current {
                 HStack {
@@ -357,6 +354,10 @@ struct Controls: View {
     }
 }
 
+private func timeLabel(_ value:Double) -> String {
+    String(format:"%d:%02d",Int(value)/60,Int(value)%60)
+}
+
 struct Player: View {
     @EnvironmentObject var music: Music
     @State private var mode = 0
@@ -382,6 +383,7 @@ struct Player: View {
                     }
                 }.onChange(of:song.id) { _,_ in link = nil }
                 Slider(value:Binding(get:{music.position},set:{music.seek($0)}),in:0...max(1,music.duration))
+                HStack { Text(timeLabel(music.position)); Spacer(); Text(timeLabel(music.duration)) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Controls()
             }
         }.padding(24).presentationDragIndicator(.visible).onAppear {
@@ -394,17 +396,18 @@ struct Player: View {
 
 struct Lyrics: View {
     @EnvironmentObject var music: Music
+    @AppStorage("lyricsOffset") var offset = 0.0
     var body: some View {
-        let active = music.lines.lastIndex { $0.time <= music.position }
+        let active = music.lines.lastIndex { $0.time <= music.position + offset }
         ScrollViewReader { proxy in
             ScrollView {
                 if music.lines.isEmpty { Text(music.plain).padding() }
                 ForEach(music.lines.indices,id:\.self) { i in
                     Text(music.lines[i].text).font(.title2.bold()).frame(maxWidth:.infinity,alignment:.leading)
                         .foregroundStyle(active == i ? Color.mint : .secondary).padding(.vertical,6).id(i)
-                        .onTapGesture { music.seek(music.lines[i].time) }
+                        .onTapGesture { music.seek(max(0,music.lines[i].time-offset)) }
                 }
-            }.onChange(of:active) { _, next in
+            }.onAppear { if let active { proxy.scrollTo(active,anchor:.center) } }.onChange(of:active) { _, next in
                 if let next { withAnimation { proxy.scrollTo(next,anchor:.center) } }
             }
         }

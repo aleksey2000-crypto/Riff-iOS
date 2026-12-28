@@ -51,3 +51,15 @@ extension LibraryTests {
     }
     #endif
 }
+
+extension LibraryTests {
+    func testDeviceTransferKeepsCurrentSong() throws {
+        let songs = try (0..<120).map { try XCTUnwrap(Song(["id":String($0),"title":"Test"])) }
+        for i in songs.indices {
+            let slice = Queue(tracks:songs,index:i).transferSlice
+            XCTAssertLessThanOrEqual(slice.songs.count,24)
+            XCTAssertEqual(slice.songs[slice.index],songs[i])
+        }
+        XCTAssertTrue(Queue().transferSlice.songs.isEmpty)
+    }
+}

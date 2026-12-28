@@ -96,3 +96,11 @@ extension Queue {
         tracks.insert(contentsOf:moved,at:start)
     }
 }
+
+extension Queue {
+    var transferSlice: (songs:[Song], index:Int) {
+        guard current != nil else { return ([],0) }
+        let start = max(0,index-4)
+        return (Array(tracks.dropFirst(start).prefix(24)),index-start)
+    }
+}
