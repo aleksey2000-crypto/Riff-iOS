@@ -275,7 +275,7 @@ enum Vault {
     func seek(_ value:Double) { if demo { position = value; return }; player.seek(to:CMTime(seconds:value,preferredTimescale:600)) }
     var hasStarted:Bool { player.timeControlStatus == .playing }
     func pauseLocal() { player.pause(); playing = false }
-    func play(_ tracks:[Song],_ index:Int,fromWave:Bool = false,at start:Double = 0,autoplay:Bool = true) {
+    func play(_ tracks:[Song],_ index:Int,fromWave:Bool = false,at start:Double = 0,autoplay:Bool = true,retrying:Bool = false) {
         guard tracks.indices.contains(index) else { return }
         playback?.cancel()
         if let end { NotificationCenter.default.removeObserver(end) }
@@ -292,7 +292,7 @@ enum Vault {
         }
         playback = Task {
             do {
-                let url = try await playbackURL(song)
+                let url = try await playbackURL(song,refreshLink:retrying)
                 try Task.checkCancellation()
 
                 let audio = AVAudioSession.sharedInstance()
@@ -308,7 +308,11 @@ enum Vault {
                 }
                 failure = item.observe(\.status,options:[.new]) { [weak self] item,_ in
                     Task { @MainActor in
-                        if self?.player.currentItem === item && item.status == .failed { self?.error = "Не удалось запустить трек" }
+                        guard let self, self.player.currentItem === item, item.status == .failed else { return }
+                        self.playing = false
+                        if !retrying && autoplay {
+                            self.play(self.queue.tracks,self.queue.index,fromWave:self.isWave,at:max(start,self.position),retrying:true)
+                        } else { self.error = "Не удалось запустить трек" }
                     }
                 }
                 player.replaceCurrentItem(with:item)
@@ -328,7 +332,13 @@ enum Vault {
                     }
                 }
                 await fetchLyrics()
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let e = error as NSError
+                if (e.domain == "Riff" && e.code == 404) || (e.domain == NSURLErrorDomain && [NSURLErrorBadURL,NSURLErrorResourceUnavailable].contains(e.code)) {
+                    self.error = "Для этого трека пока нет доступного источника"
+                } else { self.error = error.localizedDescription }
+            }
         }
     }
     private var lyricRequest = UUID()

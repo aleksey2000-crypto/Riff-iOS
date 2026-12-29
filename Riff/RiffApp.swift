@@ -59,11 +59,19 @@ struct Art: View {
     var radius:CGFloat? = nil
     init(song:Song,radius:CGFloat? = nil) { self.song = song;self.radius = radius }
     var body: some View {
-        AsyncImage(url:URL(string:song.art)) { image in
-            image.resizable().scaledToFill()
-        } placeholder: {
-            LinearGradient(colors:[Color(hue:Double(song.title.utf8.reduce(0){$0+Int($1)}%360)/360,saturation:0.75,brightness:0.92),.indigo,.black],startPoint:.topLeading,endPoint:.bottomTrailing).overlay(Image(systemName:"waveform").font(.title2))
+        let covers = song.coverURLs
+        AsyncImage(url:covers.first) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFill()
+            } else if phase.error != nil, let backup = covers.dropFirst().first {
+                AsyncImage(url:backup) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: { placeholder }
+            } else { placeholder }
         }.aspectRatio(1,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:radius ?? preferredRadius))
+    }
+    private var placeholder:some View {
+            LinearGradient(colors:[Color(hue:Double(song.title.utf8.reduce(0){$0+Int($1)}%360)/360,saturation:0.75,brightness:0.92),.indigo,.black],startPoint:.topLeading,endPoint:.bottomTrailing).overlay(Image(systemName:"waveform").font(.title2))
     }
 }
 
@@ -322,7 +330,7 @@ struct Library: View {
                 .background(Color.floatingPanel.opacity(panelAlpha),in:Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.11),lineWidth:0.75))
                 .padding(.top,4).padding(.bottom,12)
-        }
+        }.frame(maxWidth:.infinity).background(Color.black.ignoresSafeArea(edges:.bottom))
         }.fullScreenCover(isPresented:$full) { Player() }
     }
     func tabButton(_ index:Int,_ title:String,_ symbol:String) -> some View {

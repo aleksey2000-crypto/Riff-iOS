@@ -2,6 +2,18 @@ import Foundation
 
 typealias Object = [String:Any]
 
+enum MediaAddress {
+    static let base = URL(string:"https://92.5.154.152.nip.io")!
+    static func url(_ raw:String) -> URL? {
+        let value = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard value.hasPrefix("/") || value.lowercased().hasPrefix("https://"),
+              let url = URL(string:value,relativeTo:base)?.absoluteURL,
+              url.scheme?.lowercased() == "https", url.host != nil, url.user == nil,
+              url.path != "/" else { return nil }
+        return url
+    }
+}
+
 struct Song: Identifiable, Equatable, Codable {
     let id, title, artist, art, uri, platform: String
     let duration: Double
@@ -15,7 +27,8 @@ struct Song: Identifiable, Equatable, Codable {
         }
         title = string("title","name")
         artist = string("artist","uploader")
-        art = string("artwork","thumbnail","cover")
+        art = ["artwork","thumbnail","cover","artworkUrl","coverUrl","image","artwork_url"]
+            .compactMap { row[$0] as? String }.compactMap(MediaAddress.url).first?.absoluteString ?? ""
         uri = string("uri","url","id")
         id = string("id","uri","url")
         let seconds = Double(string("duration")) ?? 0
@@ -23,6 +36,21 @@ struct Song: Identifiable, Equatable, Codable {
         let src = string("platform","source")
         platform = src.isEmpty ? "ytmusic" : src
         guard !title.isEmpty, !id.isEmpty else { return nil }
+    }
+    var coverURLs:[URL] {
+        var urls = [MediaAddress.url(art)].compactMap { $0 }
+        let host = URLComponents(string:uri)?.host?.lowercased() ?? ""
+        let parts = URLComponents(string:uri)
+        let video = parts?.queryItems?.first(where:{ $0.name == "v" })?.value
+        if platform.lowercased().hasPrefix("yt") || platform.lowercased().contains("youtube") || host.hasSuffix(".youtube.com") || host == "youtu.be" {
+            for key in [video ?? "",id,uri,parts?.url?.lastPathComponent ?? ""] {
+                let code = String(key.split(separator:":").last ?? "")
+                guard code.range(of:"^[A-Za-z0-9_-]{11}$",options:.regularExpression) != nil else { continue }
+                if let url = URL(string:"https://i.ytimg.com/vi/\(code)/hqdefault.jpg"), !urls.contains(url) { urls.append(url) }
+                break
+            }
+        }
+        return urls
     }
     static func imported(_ row:Object) -> Song? {
         if let song = Song(row) { return song }

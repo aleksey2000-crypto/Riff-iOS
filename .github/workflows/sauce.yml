@@ -2,7 +2,7 @@ name: Sauce iPhone
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/sauce.yml']
+    paths: ['.github/workflows/sauce.yml', 'Riff/**', 'project.yml']
 permissions:
   contents: read
 jobs:

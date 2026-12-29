@@ -103,7 +103,7 @@ struct Home:View {
     var body:some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment:.leading,spacing:18) {
+                VStack(alignment:.leading,spacing:18) {
                     HStack(spacing:10) {
                         Badge(size:40)
                         Text("Riff").font(.display(20))
@@ -142,12 +142,12 @@ struct Home:View {
                         Spacer()
                         Button("Ещё") { Task { await music.extendWave() } }.font(.bodyText(13))
                     }
-                    Rows(songs:Array(music.wave.prefix(6)))
+                    VStack(spacing:14) { Rows(songs:Array(music.wave.prefix(6))) }
                     if !music.history.isEmpty {
                         NavigationLink { CollectionScreen(name:"История",tracks:music.history) } label: {
                             HStack { Text("Недавнее").font(.display(18)); Spacer(); Text("Все").font(.bodyText(13)) }
                         }
-                        Rows(songs:Array(music.history.prefix(4)))
+                        VStack(spacing:14) { Rows(songs:Array(music.history.prefix(4))) }
                     }
                     Text("Чарты").font(.display(18))
                     NavigationLink { CollectionScreen(name:"Чарт дня",tracks:music.chart) } label: {
@@ -155,7 +155,7 @@ struct Home:View {
                         Spacer()
                         Image(systemName:"chevron.right")
                     }
-                    Rows(songs:Array(music.chart.prefix(5)))
+                    VStack(spacing:14) { Rows(songs:Array(music.chart.prefix(5))) }
                 }.padding(.horizontal,18).padding(.bottom,16)
             }.refreshable { await music.load() }
         }

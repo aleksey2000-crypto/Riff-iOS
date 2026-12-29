@@ -79,3 +79,14 @@ extension LibraryTests {
         XCTAssertEqual(rows.first?.artist,"Test, B")
     }
 }
+
+extension LibraryTests {
+    func testMediaAddresses() throws {
+        XCTAssertNil(MediaAddress.url(""))
+        XCTAssertNil(MediaAddress.url("not a URL"))
+        XCTAssertNil(MediaAddress.url("file:///tmp/song"))
+        XCTAssertEqual(MediaAddress.url("/api/riff/tv/audio-proxy?q=a%2Bb")?.query,"q=a%2Bb")
+        let song = try XCTUnwrap(Song(["id":"abcdefghijk","title":"Demo","artwork":"null","thumbnail":"//example.org/a.jpg"]))
+        XCTAssertEqual(song.coverURLs.compactMap { $0.host },["example.org","i.ytimg.com"])
+    }
+}

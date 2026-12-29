@@ -120,17 +120,35 @@ extension Music {
         guard !accountID.isEmpty, let data = try? Data(contentsOf:storage.appending(path:"library.json")) else { return }
         downloads = ((try? JSONDecoder().decode([Song].self,from:data)) ?? []).filter { FileManager.default.fileExists(atPath:local($0).path) }
     }
-    func playbackURL(_ song:Song) async throws -> URL {
-        if downloads.contains(where:{$0.cloudKey == song.cloudKey}) && FileManager.default.fileExists(atPath:local(song).path) { return local(song) }
+    func playbackURL(_ song:Song, refreshLink:Bool = false) async throws -> URL {
+        if !refreshLink && downloads.contains(where:{$0.cloudKey == song.cloudKey}) && FileManager.default.fileExists(atPath:local(song).path) { return local(song) }
         var resolved = song
         if song.id.hasPrefix("match:") || song.platform == "match" {
             let matches = try await songs("search",["q":song.artist+" "+song.title])
             guard let match = matches.first(where:{$0.cloudKey == song.cloudKey}) else { throw URLError(.resourceUnavailable) }
             resolved = match
         }
-        let data = try await request("/api/riff/tv/engine/api/stream-info",resolved.parameters)
-        guard let path = data["streamUrl"] as? String,let url = URL(string:path,relativeTo:URL(string:"https://92.5.154.152.nip.io"))?.absoluteURL,url.scheme == "https" else { throw URLError(.badURL) }
-        return url
+        func resolve(_ track:Song) async throws -> URL {
+            try Task.checkCancellation()
+            let data = try await request("/api/riff/tv/engine/api/stream-info",track.parameters)
+            guard let path = data["streamUrl"] as? String, let url = MediaAddress.url(path) else {
+                throw URLError(.resourceUnavailable)
+            }
+            return url
+        }
+        // Re-resolve stale catalog entries only for the same artist and title.
+        if !refreshLink {
+            do { return try await resolve(resolved) }
+            catch let e as NSError {
+                guard (e.domain == "Riff" && e.code == 404) ||
+                    (e.domain == NSURLErrorDomain && [NSURLErrorBadURL,NSURLErrorResourceUnavailable].contains(e.code)) else { throw e }
+            }
+        }
+        try Task.checkCancellation()
+        let matches = try await songs("search",["q":song.artist+" "+song.title])
+        let exact = matches.filter { $0.cloudKey == song.cloudKey }
+        let candidate = exact.first { $0.id != resolved.id } ?? exact.first ?? resolved
+        return try await resolve(candidate)
     }
     func download(_ song:Song) async {
         let owner = accountID
