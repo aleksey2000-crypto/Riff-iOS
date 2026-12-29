@@ -293,6 +293,7 @@ struct Library: View {
     @State private var full = false
     @State private var tab = 0
     var body:some View {
+        VStack(spacing:0) {
         Group {
             switch tab {
             case 1: Shelf()
@@ -316,7 +317,7 @@ struct Library: View {
             await music.load()
         }
         .task(id:phase) { if phase == .active { await music.monitorDevices() } }
-        .safeAreaInset(edge:.bottom,spacing:0) {
+        .clipped()
         VStack(spacing:0) {
             if let song = music.queue.current {
                 Mini(song:song,full:$full,panelAlpha:panelAlpha).padding(.vertical,6)
@@ -330,7 +331,7 @@ struct Library: View {
                 .background(Color.floatingPanel.opacity(panelAlpha),in:Capsule())
                 .overlay(Capsule().strokeBorder(.white.opacity(0.11),lineWidth:0.75))
                 .padding(.top,4).padding(.bottom,12)
-        }.frame(maxWidth:.infinity).background(Color.black.ignoresSafeArea(edges:.bottom))
+        }.frame(maxWidth:.infinity)
         }.fullScreenCover(isPresented:$full) { Player() }
     }
     func tabButton(_ index:Int,_ title:String,_ symbol:String) -> some View {

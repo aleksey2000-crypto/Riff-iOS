@@ -28,7 +28,7 @@ struct Song: Identifiable, Equatable, Codable {
         title = string("title","name")
         artist = string("artist","uploader")
         art = ["artwork","thumbnail","cover","artworkUrl","coverUrl","image","artwork_url"]
-            .compactMap { row[$0] as? String }.compactMap(MediaAddress.url).first?.absoluteString ?? ""
+            .compactMap { row[$0] as? String }.compactMap(MediaAddress.url).first?.absoluteString ?? string("artwork","thumbnail","cover")
         uri = string("uri","url","id")
         id = string("id","uri","url")
         let seconds = Double(string("duration")) ?? 0
