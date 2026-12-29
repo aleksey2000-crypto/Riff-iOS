@@ -1,0 +1,39 @@
+name: Sauce iPhone
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/sauce.yml']
+permissions:
+  contents: read
+jobs:
+  device:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate project
+        run: |
+          curl -fsSL --max-time 90 --retry 2 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Package device build for Sauce re-signing
+        run: |
+          set -eo pipefail
+          xcodebuild -quiet -scheme Riff -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          ditto build/Build/Products/Release-iphoneos/Riff.app Payload/Riff.app
+          app=Payload/Riff.app
+          plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER" "$app/Info.plist"
+          plutil -replace CFBundleShortVersionString -string '0.1.0' "$app/Info.plist"
+          xcrun vtool -show-build "$app/Riff" | grep -E 'platform IOS$'
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --keepParent Payload Riff.ipa
+          unzip -tq Riff.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Riff-Device
+          path: Riff.ipa
+
